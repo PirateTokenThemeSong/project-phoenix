@@ -32,6 +32,19 @@ pub struct LineLayout {
     pub len: usize,
 }
 
+fn out_of_order(before: &ShapedGlyph, after: &ShapedGlyph) -> bool {
+    after.index < before.index || after.position.x.0 < before.position.x.0
+}
+
+fn breaks_order_before<'a>(
+    glyph: &ShapedGlyph,
+    mut before: impl Iterator<Item = &'a ShapedGlyph>,
+) -> bool {
+    before
+        .find(|prev| prev.index != glyph.index || out_of_order(prev, glyph))
+        .is_some_and(|prev| out_of_order(prev, glyph))
+}
+
 /// A run of text that has been shaped .
 #[derive(Debug, Clone)]
 pub struct ShapedRun {
@@ -61,17 +74,32 @@ impl LineLayout {
     /// The index for the character at the given x coordinate
     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
         if x >= self.width {
-            None
-        } else {
-            for run in self.runs.iter().rev() {
-                for glyph in run.glyphs.iter().rev() {
-                    if glyph.position.x <= x {
-                        return Some(glyph.index);
-                    }
-                }
-            }
-            Some(0)
+            return None;
         }
+        let mut after_index = usize::MAX;
+        let mut after_x = f32::MAX;
+        for (run_ix, run) in self.runs.iter().enumerate().rev() {
+            for (glyph_ix, glyph) in run.glyphs.iter().enumerate().rev() {
+                if glyph.index > after_index || glyph.position.x.0 > after_x {
+                    return self.bidi_index_for_x(x);
+                }
+                if glyph.position.x <= x {
+                    let before = run.glyphs[..glyph_ix].iter().rev().chain(
+                        self.runs[..run_ix]
+                            .iter()
+                            .rev()
+                            .flat_map(|run| run.glyphs.iter().rev()),
+                    );
+                    if breaks_order_before(glyph, before) {
+                        return self.bidi_index_for_x(x);
+                    }
+                    return Some(glyph.index);
+                }
+                after_index = glyph.index;
+                after_x = glyph.position.x.0;
+            }
+        }
+        Some(0)
     }
 
     /// closest_index_for_x returns the character boundary closest to the given x coordinate
@@ -79,10 +107,20 @@ impl LineLayout {
     pub fn closest_index_for_x(&self, x: Pixels) -> usize {
         let mut prev_index = 0;
         let mut prev_x = px(0.);
+        let mut order_x = f32::MIN;
 
-        for run in self.runs.iter() {
-            for glyph in run.glyphs.iter() {
+        for (run_ix, run) in self.runs.iter().enumerate() {
+            for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                if glyph.index < prev_index || glyph.position.x.0 < order_x {
+                    return self.bidi_closest_index_for_x(x);
+                }
                 if glyph.position.x >= x {
+                    if self
+                        .next_other_glyph(run_ix, glyph_ix)
+                        .is_some_and(|next| out_of_order(glyph, next))
+                    {
+                        return self.bidi_closest_index_for_x(x);
+                    }
                     if glyph.position.x - x < x - prev_x {
                         return glyph.index;
                     } else {
@@ -91,6 +129,7 @@ impl LineLayout {
                 }
                 prev_index = glyph.index;
                 prev_x = glyph.position.x;
+                order_x = glyph.position.x.0;
             }
         }
 
@@ -107,26 +146,60 @@ impl LineLayout {
 
     /// The x position of the character at the given index
     pub fn x_for_index(&self, index: usize) -> Pixels {
-        for run in &self.runs {
-            for glyph in &run.glyphs {
-                if glyph.index >= index {
-                    return glyph.position.x;
-                }
-            }
+        match self.ordered_glyph_at(index) {
+            Ok(Some((run_ix, glyph_ix))) => self.runs[run_ix].glyphs[glyph_ix].position.x,
+            Ok(None) => self.width,
+            Err(()) => self.bidi_x_for_index(index),
         }
-        self.width
     }
 
     /// The corresponding Font at the given index
     pub fn font_id_for_index(&self, index: usize) -> Option<FontId> {
-        for run in &self.runs {
-            for glyph in &run.glyphs {
-                if glyph.index >= index {
-                    return Some(run.font_id);
-                }
+        match self.ordered_glyph_at(index) {
+            Ok(found) => found.map(|(run_ix, _)| self.runs[run_ix].font_id),
+            Err(()) => self
+                .bidi_font_run_for_index(index)
+                .map(|run_ix| self.runs[run_ix].font_id),
+        }
+    }
+
+    fn ordered_glyph_at(&self, index: usize) -> Result<Option<(usize, usize)>, ()> {
+        for (run_ix, run) in self.runs.iter().enumerate() {
+            if let Some(glyph_ix) = run.glyphs.iter().position(|glyph| glyph.index >= index) {
+                let glyph = &run.glyphs[glyph_ix];
+                let prev = match glyph_ix {
+                    0 => self.runs[..run_ix].iter().rev().find_map(|run| run.glyphs.last()),
+                    _ => Some(&run.glyphs[glyph_ix - 1]),
+                };
+                let settled = glyph.index == index
+                    && prev.is_none_or(|prev| !out_of_order(prev, glyph))
+                    && self
+                        .next_other_glyph(run_ix, glyph_ix)
+                        .is_none_or(|next| !out_of_order(glyph, next));
+                return if settled || self.is_logically_ordered() {
+                    Ok(Some((run_ix, glyph_ix)))
+                } else {
+                    Err(())
+                };
             }
         }
-        None
+        if self.is_logically_ordered() {
+            Ok(None)
+        } else {
+            Err(())
+        }
+    }
+
+    fn next_other_glyph(&self, run_ix: usize, glyph_ix: usize) -> Option<&ShapedGlyph> {
+        let glyph = &self.runs[run_ix].glyphs[glyph_ix];
+        let differs = |next: &&ShapedGlyph| next.index != glyph.index || out_of_order(glyph, next);
+        if let Some(next) = self.runs[run_ix].glyphs[glyph_ix + 1..].iter().find(differs) {
+            return Some(next);
+        }
+        self.runs[run_ix + 1..]
+            .iter()
+            .flat_map(|run| &run.glyphs)
+            .find(differs)
     }
 
     /// Split this layout at a byte index, returning `(prefix, suffix)`.

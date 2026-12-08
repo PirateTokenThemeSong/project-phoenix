@@ -1,3 +1,4 @@
+mod bidi;
 mod font_fallbacks;
 mod font_features;
 mod glyph_blur;
@@ -8,6 +9,7 @@ mod line_layout;
 mod line_wrapper;
 mod rich;
 
+pub use bidi::glyph_run_positions;
 pub use font_fallbacks::*;
 pub use font_features::*;
 pub use glyph_blur::{blur_mask, blur_padding, dilate_mask, dilate_padding};

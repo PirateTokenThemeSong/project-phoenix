@@ -1938,6 +1938,34 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn right_to_left_text_comes_out_in_visual_order() -> Result<()> {
+        let text_system = text_system()?;
+        for (text, leftmost) in [
+            ("\u{0633}\u{0644}\u{0627}\u{0645}", 6),
+            ("abc \u{0633}\u{0644}", 0),
+            ("\u{0633}\u{0644} abc", 5),
+        ] {
+            let layout = layout_text(&text_system, text)?;
+            let mut glyphs: Vec<_> = layout.runs.iter().flat_map(|run| &run.glyphs).collect();
+            assert!(!glyphs.is_empty(), "{text:?}");
+            glyphs.sort_by_key(|glyph| glyph.position.x);
+            assert_eq!(glyphs[0].index, leftmost, "{text:?}");
+            assert!(
+                glyphs
+                    .iter()
+                    .all(|glyph| glyph.position.x >= Pixels::ZERO && glyph.position.x < layout.width),
+                "{text:?}"
+            );
+            assert!(!layout.is_logically_ordered(), "{text:?}");
+        }
+        let layout = layout_text(&text_system, "\u{0633}\u{0644}\u{0627}\u{0645}")?;
+        assert!((layout.x_for_index(0) - layout.width).abs() < gpui::px(0.5));
+        assert!(layout.x_for_index(8) < gpui::px(0.5));
+        assert!(layout_text(&text_system, "hello world")?.is_logically_ordered());
+        Ok(())
+    }
+
     /// Lines with no separator take the fast path and must be shaped exactly as
     /// they were before paragraph splitting existed.
     #[test]
