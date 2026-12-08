@@ -792,11 +792,23 @@ impl LineLayoutCache {
             ..Default::default()
         };
         let mut boundaries = SmallVec::new();
+        let right_to_left = super::bidi::starts_right_to_left(text);
         for range in lines {
             let trimmed = range.start + text[range.clone()].trim_end().len();
             let end = if trimmed > range.start { trimmed } else { range.end };
-            let piece_runs = clip_layout_runs(runs, range.start..end);
-            let piece = self.layout_line(text[range.start..end].to_string(), font_size, &piece_runs, None);
+            let mut piece_runs = clip_layout_runs(runs, range.start..end);
+            let row = &text[range.start..end];
+            let mark = if right_to_left && !super::bidi::starts_right_to_left(row) {
+                RIGHT_TO_LEFT_MARK.len_utf8()
+            } else {
+                0
+            };
+            let piece = if mark > 0 && let Some(first) = piece_runs.first_mut() {
+                first.len += mark;
+                self.layout_line(format!("{RIGHT_TO_LEFT_MARK}{row}"), font_size, &piece_runs, None)
+            } else {
+                self.layout_line(row.to_string(), font_size, &piece_runs, None)
+            };
             if piece.runs.iter().all(|run| run.glyphs.is_empty()) {
                 continue;
             }
@@ -811,12 +823,12 @@ impl LineLayoutCache {
                 .runs
                 .iter()
                 .flat_map(|run| {
-                    run.glyphs.iter().map(move |glyph| {
+                    run.glyphs.iter().filter(move |glyph| glyph.index >= mark).map(move |glyph| {
                         (
                             run.font_id,
                             ShapedGlyph {
                                 position: point(glyph.position.x + offset, glyph.position.y),
-                                index: glyph.index + range.start,
+                                index: glyph.index - mark + range.start,
                                 ..glyph.clone()
                             },
                         )
@@ -963,6 +975,8 @@ fn apply_force_width_to_layout(layout: &mut LineLayout, force_width: Pixels) {
         }
     }
 }
+
+const RIGHT_TO_LEFT_MARK: char = '\u{200F}';
 
 /// Adds `letter_spacing` after every glyph cluster, like CSS `letter-spacing`.
 fn clip_layout_runs(runs: &[LayoutRun], range: Range<usize>) -> SmallVec<[LayoutRun; 4]> {

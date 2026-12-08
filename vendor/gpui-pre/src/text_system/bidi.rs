@@ -4,6 +4,7 @@
 // testing and selection boxes right on such lines.
 
 use super::LineWrapper;
+use super::DecorationRun;
 use crate::{LineLayout, Pixels, WrapBoundary, WrappedLineLayout, px};
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -20,6 +21,14 @@ pub fn is_right_to_left_char(c: char) -> bool {
 /// Whether `text` has a character from a right-to-left script.
 pub fn has_right_to_left_text(text: &str) -> bool {
     text.chars().any(is_right_to_left_char)
+}
+
+/// Whether the first strong character of `text` is right-to-left, the paragraph direction rule
+/// of UAX #9 (P2, P3).
+pub fn starts_right_to_left(text: &str) -> bool {
+    text.chars()
+        .find(|&c| is_right_to_left_char(c) || c.is_alphabetic())
+        .is_some_and(is_right_to_left_char)
 }
 
 /// Left edge of every glyph of a shaped run, from `(advance, offset)` pairs in the order the
@@ -66,6 +75,32 @@ impl VisualCluster {
     fn trailing_x(&self) -> Pixels {
         if self.right_to_left { self.left } else { self.right }
     }
+}
+
+/// A piece of one decoration run on one row of a line, from the left edge of its leftmost
+/// cluster to the right edge of its rightmost one, in unwrapped layout coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DecorationSpan {
+    pub row: usize,
+    pub left: Pixels,
+    pub right: Pixels,
+    pub run: usize,
+}
+
+/// End offsets of the decoration runs, for [`decoration_run_at`].
+pub(crate) fn decoration_run_ends(runs: &[DecorationRun]) -> SmallVec<[usize; 16]> {
+    runs.iter()
+        .scan(0, |end, run| {
+            *end += run.len as usize;
+            Some(*end)
+        })
+        .collect()
+}
+
+/// The decoration run that styles the byte at `index`.
+pub(crate) fn decoration_run_at(ends: &[usize], index: usize) -> Option<usize> {
+    let run = ends.partition_point(|&end| end <= index);
+    (run < ends.len()).then_some(run)
 }
 
 impl LineLayout {
@@ -152,6 +187,40 @@ impl LineLayout {
             };
         }
         clusters
+    }
+
+    /// The visual pieces of every decoration run, row by row. On a line with right-to-left
+    /// text a run is not one interval of x: each piece is made of the clusters of the run that
+    /// touch on screen, so colours, underlines and backgrounds land on the run's own glyphs.
+    pub(crate) fn decoration_spans(
+        &self,
+        runs: &[DecorationRun],
+        wrap_boundaries: &[WrapBoundary],
+    ) -> SmallVec<[DecorationSpan; 8]> {
+        let ends = decoration_run_ends(runs);
+        let row_starts: SmallVec<[Pixels; 4]> = wrap_boundaries
+            .iter()
+            .map(|b| self.runs[b.run_ix].glyphs[b.glyph_ix].position.x)
+            .collect();
+        let mut spans: SmallVec<[DecorationSpan; 8]> = SmallVec::new();
+        for cluster in self.visual_clusters() {
+            let Some(run) = decoration_run_at(&ends, cluster.start) else {
+                continue;
+            };
+            let row = row_starts.partition_point(|&x| x <= cluster.left);
+            match spans.last_mut() {
+                Some(last) if last.row == row && last.run == run && last.right == cluster.left => {
+                    last.right = cluster.right;
+                }
+                _ => spans.push(DecorationSpan {
+                    row,
+                    left: cluster.left,
+                    right: cluster.right,
+                    run,
+                }),
+            }
+        }
+        spans
     }
 
     pub(crate) fn bidi_line_ranges(
@@ -454,6 +523,64 @@ mod tests {
             80.,
             10,
         )
+    }
+
+    fn styles(lens: &[u32]) -> Vec<DecorationRun> {
+        lens.iter()
+            .map(|&len| DecorationRun {
+                len,
+                color: crate::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            })
+            .collect()
+    }
+
+    fn spans(line: &LineLayout, lens: &[u32], wraps: &[WrapBoundary]) -> Vec<(usize, f32, f32, usize)> {
+        line.decoration_spans(&styles(lens), wraps)
+            .into_iter()
+            .map(|s| (s.row, f32::from(s.left), f32::from(s.right), s.run))
+            .collect()
+    }
+
+    #[test]
+    fn paragraph_direction_comes_from_the_first_strong_character() {
+        assert!(starts_right_to_left("\u{0633} abc"));
+        assert!(starts_right_to_left("12 \u{0633} abc"));
+        assert!(!starts_right_to_left("abc \u{0633}"));
+        assert!(!starts_right_to_left("12 :"));
+    }
+
+    #[test]
+    fn a_glyph_takes_the_run_that_holds_its_index() {
+        let ends = decoration_run_ends(&styles(&[3, 4, 3]));
+        assert_eq!(ends.as_slice(), &[3, 7, 10]);
+        assert_eq!(decoration_run_at(&ends, 0), Some(0));
+        assert_eq!(decoration_run_at(&ends, 3), Some(1));
+        assert_eq!(decoration_run_at(&ends, 9), Some(2));
+        assert_eq!(decoration_run_at(&ends, 10), None);
+    }
+
+    #[test]
+    fn decorations_of_a_right_to_left_run_follow_its_glyphs() {
+        assert_eq!(spans(&arabic(), &[4, 4], &[]), vec![(0, 0., 20., 1), (0, 20., 40., 0)]);
+        assert_eq!(
+            spans(&mixed(), &[3, 4, 3], &[]),
+            vec![(0, 0., 30., 0), (0, 30., 50., 1), (0, 50., 80., 2)]
+        );
+        assert_eq!(
+            spans(&mixed(), &[4, 6], &[]),
+            vec![(0, 0., 30., 0), (0, 30., 40., 1), (0, 40., 50., 0), (0, 50., 80., 1)]
+        );
+    }
+
+    #[test]
+    fn decorations_of_a_wrapped_right_to_left_line_stay_on_their_row() {
+        let line = layout(&[&[(0., 2), (10., 0)], &[(20., 7), (30., 5)]], 40., 9);
+        let wraps = [WrapBoundary { run_ix: 1, glyph_ix: 0 }];
+        assert_eq!(spans(&line, &[5, 4], &wraps), vec![(0, 0., 20., 0), (1, 20., 40., 1)]);
+        assert_eq!(spans(&line, &[9], &wraps), vec![(0, 0., 20., 0), (1, 20., 40., 0)]);
     }
 
     #[test]
