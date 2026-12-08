@@ -1751,6 +1751,65 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn right_to_left_paragraph_wraps_from_its_first_word() -> Result<()> {
+        let platform_text_system = Arc::new(text_system()?);
+        let text_system = Arc::new(gpui::TextSystem::new(platform_text_system));
+        let window_text_system = gpui::WindowTextSystem::new(text_system);
+        let text: SharedString = "\u{0633}\u{0644}\u{0627}\u{0645} \u{0639}\u{0644}\u{064a}\u{0643}\u{0645} \u{064a}\u{0627} \u{0635}\u{062f}\u{064a}\u{0642}\u{064a} \u{0627}\u{0644}\u{0639}\u{0632}\u{064a}\u{0632}".into();
+        let runs = [gpui::TextRun {
+            len: text.len(),
+            font: gpui::font("IBM Plex Sans"),
+            ..Default::default()
+        }];
+        let font_size = gpui::px(14.0);
+        let full = window_text_system.shape_text(text.clone(), font_size, &runs, None, None)?[0].width();
+        let wrap_width = full * 0.45;
+        let lines = window_text_system.shape_text(text.clone(), font_size, &runs, Some(wrap_width), None)?;
+        let line = &lines[0];
+        let boundaries = line.wrap_boundaries().to_vec();
+        assert!(boundaries.len() >= 2, "{boundaries:?}");
+
+        let mut rows: Vec<Vec<(Pixels, usize)>> = vec![Vec::new()];
+        for (run_ix, run) in line.runs().iter().enumerate() {
+            for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                if boundaries.contains(&gpui::WrapBoundary { run_ix, glyph_ix }) {
+                    rows.push(Vec::new());
+                }
+                rows.last_mut().unwrap().push((glyph.position.x, glyph.index));
+            }
+        }
+        assert_eq!(rows.len(), boundaries.len() + 1);
+        assert!(rows[0].iter().any(|&(_, index)| index == 0));
+        let mut previous_max = 0;
+        for row in &rows {
+            let left = row.iter().map(|g| g.0).min().unwrap();
+            let right = row.iter().map(|g| g.0).max().unwrap();
+            assert!(right - left <= wrap_width, "{row:?}");
+            let min = row.iter().map(|g| g.1).min().unwrap();
+            assert!(min >= previous_max, "rows must follow the logical order: {rows:?}");
+            previous_max = row.iter().map(|g| g.1).max().unwrap();
+            let leftmost = row.iter().min_by_key(|g| g.0).unwrap().1;
+            let rightmost = row.iter().max_by_key(|g| g.0).unwrap().1;
+            assert!(rightmost < leftmost, "each row reads right to left: {row:?}");
+        }
+
+        let line_height = gpui::px(20.);
+        let start = line.position_for_index(0, line_height).unwrap();
+        assert_eq!(start.y, Pixels::ZERO);
+        let first_row_left = rows[0].iter().map(|g| g.0).min().unwrap();
+        let first_row_right = rows[0].iter().map(|g| g.0).max().unwrap();
+        assert!(start.x >= first_row_right - first_row_left, "{start:?}");
+        let end = line.position_for_index(text.len(), line_height).unwrap();
+        assert_eq!(end.y, line_height * boundaries.len() as f32);
+        assert!(end.x < gpui::px(1.), "{end:?}");
+        assert_eq!(
+            line.closest_index_for_position(gpui::point(start.x - gpui::px(0.5), gpui::px(2.)), line_height),
+            std::result::Result::Ok(0)
+        );
+        Ok(())
+    }
+
     #[cfg(feature = "test-support")]
     #[test]
     fn reports_graphemes_that_exhaust_font_fallback() -> Result<()> {

@@ -3,8 +3,24 @@
 // glyph indices of a right-to-left run then go down. These helpers keep the caret, hit
 // testing and selection boxes right on such lines.
 
-use crate::{LineLayout, Pixels, px};
+use super::LineWrapper;
+use crate::{LineLayout, Pixels, WrapBoundary, WrappedLineLayout, px};
 use smallvec::SmallVec;
+use std::ops::Range;
+
+/// Whether `c` belongs to a right-to-left script block (Hebrew, Arabic, Syriac, Thaana, N'Ko,
+/// Samaritan, Mandaic and their presentation forms).
+pub fn is_right_to_left_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF
+    )
+}
+
+/// Whether `text` has a character from a right-to-left script.
+pub fn has_right_to_left_text(text: &str) -> bool {
+    text.chars().any(is_right_to_left_char)
+}
 
 /// Left edge of every glyph of a shaped run, from `(advance, offset)` pairs in the order the
 /// shaper returned the glyphs.
@@ -73,6 +89,10 @@ impl LineLayout {
     }
 
     pub(crate) fn visual_clusters(&self) -> SmallVec<[VisualCluster; 32]> {
+        self.visual_clusters_in(None)
+    }
+
+    fn visual_clusters_in(&self, text: Option<&str>) -> SmallVec<[VisualCluster; 32]> {
         let mut glyphs: SmallVec<[(Pixels, usize, usize); 64]> = self
             .runs
             .iter()
@@ -122,18 +142,139 @@ impl LineLayout {
             let VisualCluster { start, end, .. } = clusters[ix];
             let precedes_next = ix + 1 < count && clusters[ix + 1].end == start;
             let follows_previous = ix > 0 && clusters[ix - 1].start == end && end > start;
-            clusters[ix].right_to_left = precedes_next || follows_previous;
+            let left_to_right = (ix > 0 && clusters[ix - 1].end == start)
+                || (ix + 1 < count && clusters[ix + 1].start == end && end > start);
+            clusters[ix].right_to_left = if precedes_next || follows_previous || left_to_right {
+                precedes_next || follows_previous
+            } else {
+                text.and_then(|text| text.get(start..)?.chars().next())
+                    .is_some_and(is_right_to_left_char)
+            };
         }
         clusters
     }
 
-    pub(crate) fn bidi_x_for_index(&self, index: usize) -> Pixels {
-        let clusters = self.visual_clusters();
-        if index >= self.len {
+    pub(crate) fn bidi_line_ranges(
+        &self,
+        text: &str,
+        wrap_width: Pixels,
+        max_lines: Option<usize>,
+    ) -> SmallVec<[Range<usize>; 2]> {
+        let mut clusters = self.visual_clusters();
+        clusters.sort_by_key(|c| c.start);
+        let breaks: SmallVec<[usize; 16]> = LineWrapper::break_indices(text).collect();
+        let mut lines = SmallVec::new();
+        let mut start = 0;
+        let mut width = px(0.);
+        let mut candidate: Option<(usize, Pixels)> = None;
+        for cluster in &clusters {
+            let advance = cluster.right - cluster.left;
+            if cluster.start > start && breaks.binary_search(&cluster.start).is_ok() {
+                candidate = Some((cluster.start, width));
+            }
+            let blank = text
+                .get(cluster.start..cluster.end)
+                .is_some_and(|s| s.chars().all(char::is_whitespace));
+            if !blank
+                && cluster.start > start
+                && width + advance > wrap_width
+                && max_lines.is_none_or(|max| lines.len() + 1 < max)
+            {
+                let (at, before) = candidate.take().unwrap_or((cluster.start, width));
+                lines.push(start..at);
+                start = at;
+                width -= before;
+            }
+            width += advance;
+        }
+        lines.push(start..text.len());
+        lines
+    }
+
+    fn uses_visual_clusters(&self, text: &str) -> bool {
+        !self.is_logically_ordered() || has_right_to_left_text(text)
+    }
+
+    /// [`LineLayout::x_for_index`], with `text` (the shaped text) to tell the direction of a
+    /// right-to-left cluster that has no neighbour to tell it, like a lone Arabic letter.
+    pub fn x_for_index_in(&self, text: &str, index: usize) -> Pixels {
+        if self.uses_visual_clusters(text) {
+            Self::cluster_x_for_index(&self.visual_clusters_in(Some(text)), self.len, self.width, index)
+        } else {
+            self.x_for_index(index)
+        }
+    }
+
+    /// [`LineLayout::closest_index_for_x`], with the shaped `text` (see [`Self::x_for_index_in`]).
+    pub fn closest_index_for_x_in(&self, text: &str, x: Pixels) -> usize {
+        if self.uses_visual_clusters(text) {
+            Self::cluster_closest_index_for_x(&self.visual_clusters_in(Some(text)), self.len, self.width, x)
+        } else {
+            self.closest_index_for_x(x)
+        }
+    }
+
+    /// The horizontal spans, left to right, that cover the clusters of the byte `range`. A
+    /// left-to-right line gives one span; a range crossing a direction change can give several.
+    pub fn x_spans_for_range(&self, text: &str, range: Range<usize>) -> SmallVec<[Range<Pixels>; 2]> {
+        let mut spans: SmallVec<[Range<Pixels>; 2]> = SmallVec::new();
+        if range.start >= range.end {
+            return spans;
+        }
+        if !self.uses_visual_clusters(text) {
+            spans.push(self.x_for_index(range.start)..self.x_for_index(range.end));
+            return spans;
+        }
+        for cluster in self.visual_clusters_in(Some(text)) {
+            if cluster.start < range.start || cluster.start >= range.end {
+                continue;
+            }
+            match spans.last_mut() {
+                Some(last) if (cluster.left - last.end).abs() < px(0.5) => last.end = cluster.right,
+                _ => spans.push(cluster.left..cluster.right),
+            }
+        }
+        spans
+    }
+
+    /// The caret index one stop to the left (or right) of `index` on screen, for arrow keys on
+    /// a line with right-to-left text. `None` when the line has none (move logically) or the
+    /// caret is already at that edge of the line.
+    pub fn visual_caret_step(&self, text: &str, index: usize, rightward: bool) -> Option<usize> {
+        if !self.uses_visual_clusters(text) {
+            return None;
+        }
+        let clusters = self.visual_clusters_in(Some(text));
+        let from = Self::cluster_x_for_index(&clusters, self.len, self.width, index);
+        let end = clusters
+            .iter()
+            .max_by_key(|c| c.start)
+            .map_or(self.width, VisualCluster::trailing_x);
+        clusters
+            .iter()
+            .map(|c| (c.leading_x(), c.start))
+            .chain([(end, self.len)])
+            .filter(|&(x, ix)| {
+                ix != index
+                    && if rightward {
+                        x > from + px(0.5)
+                    } else {
+                        x < from - px(0.5)
+                    }
+            })
+            .min_by(|a, b| {
+                let (da, db) = ((a.0 - from).abs(), (b.0 - from).abs());
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(_, ix)| ix)
+    }
+
+    fn cluster_x_for_index(clusters: &[VisualCluster], len: usize, width: Pixels, index: usize) -> Pixels {
+        if index >= len {
             return clusters
                 .iter()
                 .max_by_key(|c| c.start)
-                .map_or(self.width, VisualCluster::trailing_x);
+                .map_or(width, VisualCluster::trailing_x);
         }
         clusters
             .iter()
@@ -141,6 +282,26 @@ impl LineLayout {
             .max_by_key(|c| c.start)
             .or_else(|| clusters.iter().min_by_key(|c| c.start))
             .map_or(px(0.), VisualCluster::leading_x)
+    }
+
+    fn cluster_closest_index_for_x(clusters: &[VisualCluster], len: usize, width: Pixels, x: Pixels) -> usize {
+        let end_x = clusters
+            .iter()
+            .max_by_key(|c| c.start)
+            .map_or(width, VisualCluster::trailing_x);
+        clusters
+            .iter()
+            .map(|c| (c.leading_x(), c.start))
+            .chain([(end_x, len)])
+            .fold((Pixels::MAX, len), |best, (edge, ix)| {
+                let distance = (edge - x).abs();
+                if distance < best.0 { (distance, ix) } else { best }
+            })
+            .1
+    }
+
+    pub(crate) fn bidi_x_for_index(&self, index: usize) -> Pixels {
+        Self::cluster_x_for_index(&self.visual_clusters(), self.len, self.width, index)
     }
 
     pub(crate) fn bidi_index_for_x(&self, x: Pixels) -> Option<usize> {
@@ -157,20 +318,7 @@ impl LineLayout {
     }
 
     pub(crate) fn bidi_closest_index_for_x(&self, x: Pixels) -> usize {
-        let clusters = self.visual_clusters();
-        let end_x = clusters
-            .iter()
-            .max_by_key(|c| c.start)
-            .map_or(self.width, VisualCluster::trailing_x);
-        clusters
-            .iter()
-            .map(|c| (c.leading_x(), c.start))
-            .chain([(end_x, self.len)])
-            .fold((Pixels::MAX, self.len), |best, (edge, ix)| {
-                let distance = (edge - x).abs();
-                if distance < best.0 { (distance, ix) } else { best }
-            })
-            .1
+        Self::cluster_closest_index_for_x(&self.visual_clusters(), self.len, self.width, x)
     }
 
     pub(crate) fn bidi_font_run_for_index(&self, index: usize) -> Option<usize> {
@@ -179,6 +327,81 @@ impl LineLayout {
             .filter(|c| c.start <= index)
             .max_by_key(|c| c.start)
             .map(|c| c.run_ix)
+    }
+}
+
+impl WrappedLineLayout {
+    pub(crate) fn bidi_wrapped(&self) -> bool {
+        !self.wrap_boundaries.is_empty() && !self.unwrapped_layout.is_logically_ordered()
+    }
+
+    pub(crate) fn bidi_lines(&self) -> SmallVec<[(usize, Pixels); 2]> {
+        let mut lines: SmallVec<[(usize, Pixels); 2]> = SmallVec::new();
+        lines.push((usize::MAX, px(0.)));
+        let mut next = self.wrap_boundaries.iter().peekable();
+        for (run_ix, run) in self.unwrapped_layout.runs.iter().enumerate() {
+            for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
+                if next.peek() == Some(&&WrapBoundary { run_ix, glyph_ix }) {
+                    next.next();
+                    lines.push((usize::MAX, glyph.position.x));
+                }
+                if let Some(line) = lines.last_mut() {
+                    line.0 = line.0.min(glyph.index);
+                }
+            }
+        }
+        lines[0].0 = 0;
+        for ix in (0..lines.len()).rev() {
+            if lines[ix].0 == usize::MAX {
+                lines[ix].0 = lines.get(ix + 1).map_or(self.unwrapped_layout.len, |l| l.0);
+            }
+        }
+        lines
+    }
+
+    pub(crate) fn bidi_position_for_index(&self, index: usize, line_height: Pixels) -> Option<crate::Point<Pixels>> {
+        let lines = self.bidi_lines();
+        let len = self.unwrapped_layout.len;
+        let line_ix = lines
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, (start, _))| *start <= index)
+            .map_or(0, |(ix, _)| ix);
+        if index > len {
+            return None;
+        }
+        let x = self.unwrapped_layout.x_for_index(index) - lines[line_ix].1;
+        Some(crate::point(x, line_height * line_ix as f32))
+    }
+
+    pub(crate) fn bidi_index_for_position(
+        &self,
+        position: crate::Point<Pixels>,
+        line_height: Pixels,
+        closest: bool,
+    ) -> Result<usize, usize> {
+        let lines = self.bidi_lines();
+        let line_ix = (position.y / line_height) as usize;
+        let Some(&(start, left)) = lines.get(line_ix) else {
+            return Err(0);
+        };
+        let (end, right) = lines
+            .get(line_ix + 1)
+            .copied()
+            .unwrap_or((self.unwrapped_layout.len, self.unwrapped_layout.width));
+        let x = position.x + left;
+        if x < left {
+            return Err(start);
+        }
+        if x >= right {
+            return Err(end);
+        }
+        if closest {
+            Ok(self.unwrapped_layout.closest_index_for_x(x))
+        } else {
+            self.unwrapped_layout.index_for_x(x).ok_or(end)
+        }
     }
 }
 
@@ -324,6 +547,87 @@ mod tests {
         assert_eq!((clusters[1].start, clusters[1].end), (0, 4));
         assert_eq!(f32::from(line.x_for_index(4)), 12.);
         assert_eq!(f32::from(line.x_for_index(5)), 12.);
+    }
+
+    #[test]
+    fn a_lone_right_to_left_letter_takes_its_direction_from_the_text() {
+        let line = layout(&[&[(0., 0)]], 10., 2);
+        assert_eq!(f32::from(line.x_for_index(2)), 10.);
+        assert_eq!(f32::from(line.x_for_index_in("\u{0645}", 2)), 0.);
+        assert_eq!(f32::from(line.x_for_index_in("\u{0645}", 0)), 10.);
+        assert_eq!(line.closest_index_for_x_in("\u{0645}", px(2.)), 2);
+        let latin = layout(&[&[(0., 0)]], 10., 1);
+        assert_eq!(f32::from(latin.x_for_index_in("m", 1)), 10.);
+    }
+
+    #[test]
+    fn spans_follow_the_visual_clusters() {
+        let text = "ab \u{0633}\u{0644} cd";
+        let spans = |range: Range<usize>| -> Vec<(f32, f32)> {
+            mixed()
+                .x_spans_for_range(text, range)
+                .into_iter()
+                .map(|span| (f32::from(span.start), f32::from(span.end)))
+                .collect()
+        };
+        assert_eq!(spans(1..5), vec![(10., 30.), (40., 50.)]);
+        assert_eq!(spans(3..7), vec![(30., 50.)]);
+        assert_eq!(spans(0..10), vec![(0., 80.)]);
+        assert!(spans(4..4).is_empty());
+        let arabic_spans: Vec<(f32, f32)> = arabic()
+            .x_spans_for_range("\u{0633}\u{0644}\u{0627}\u{0645}", 2..6)
+            .into_iter()
+            .map(|span| (f32::from(span.start), f32::from(span.end)))
+            .collect();
+        assert_eq!(arabic_spans, vec![(10., 30.)]);
+    }
+
+    #[test]
+    fn caret_steps_follow_the_screen() {
+        let text = "\u{0633}\u{0644}\u{0627}\u{0645}";
+        let line = arabic();
+        assert_eq!(line.visual_caret_step(text, 0, false), Some(2));
+        assert_eq!(line.visual_caret_step(text, 6, false), Some(8));
+        assert_eq!(line.visual_caret_step(text, 8, false), None);
+        assert_eq!(line.visual_caret_step(text, 8, true), Some(6));
+        assert_eq!(line.visual_caret_step(text, 0, true), None);
+        let latin = layout(&[&[(0., 0), (10., 1)]], 20., 2);
+        assert_eq!(latin.visual_caret_step("ab", 1, true), None);
+    }
+
+    #[test]
+    fn right_to_left_paragraph_breaks_in_logical_order() {
+        let text = "\u{0633}\u{0644} \u{0627}\u{0645}";
+        assert_eq!(text.len(), 9);
+        let line = layout(&[&[(0., 7), (10., 5), (20., 4), (30., 2), (40., 0)]], 50., 9);
+        let lines: Vec<_> = line.bidi_line_ranges(text, px(30.), None).into_iter().collect();
+        assert_eq!(lines, vec![0..5, 5..9]);
+        let one: Vec<_> = line.bidi_line_ranges(text, px(60.), None).into_iter().collect();
+        assert_eq!(one, vec![0..9]);
+        let clamped: Vec<_> = line.bidi_line_ranges(text, px(15.), Some(1)).into_iter().collect();
+        assert_eq!(clamped, vec![0..9]);
+    }
+
+    #[test]
+    fn wrapped_right_to_left_lines_hit_test_per_row() {
+        let unwrapped = layout(&[&[(0., 2), (10., 0)], &[(20., 6), (30., 4)]], 40., 8);
+        let wrapped = WrappedLineLayout {
+            unwrapped_layout: std::sync::Arc::new(unwrapped),
+            wrap_boundaries: smallvec::smallvec![WrapBoundary { run_ix: 1, glyph_ix: 0 }],
+            wrap_width: Some(px(25.)),
+        };
+        assert!(wrapped.bidi_wrapped());
+        let lines: Vec<_> = wrapped.bidi_lines().into_iter().map(|(ix, x)| (ix, f32::from(x))).collect();
+        assert_eq!(lines, vec![(0, 0.), (4, 20.)]);
+        let lh = px(20.);
+        let first = wrapped.position_for_index(0, lh).unwrap();
+        assert_eq!((f32::from(first.x), f32::from(first.y)), (20., 0.));
+        let start_of_second = wrapped.position_for_index(4, lh).unwrap();
+        assert_eq!((f32::from(start_of_second.x), f32::from(start_of_second.y)), (20., 20.));
+        let end = wrapped.position_for_index(8, lh).unwrap();
+        assert_eq!((f32::from(end.x), f32::from(end.y)), (0., 20.));
+        assert_eq!(wrapped.index_for_position(crate::point(px(15.), px(5.)), lh), Ok(0));
+        assert_eq!(wrapped.index_for_position(crate::point(px(10.), px(25.)), lh), Ok(4));
     }
 
     #[test]

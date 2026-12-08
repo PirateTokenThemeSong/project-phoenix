@@ -9,7 +9,7 @@ mod line_layout;
 mod line_wrapper;
 mod rich;
 
-pub use bidi::glyph_run_positions;
+pub use bidi::{glyph_run_positions, has_right_to_left_text, is_right_to_left_char};
 pub use font_fallbacks::*;
 pub use font_features::*;
 pub use glyph_blur::{blur_mask, blur_padding, dilate_mask, dilate_padding};
