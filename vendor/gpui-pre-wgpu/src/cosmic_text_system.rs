@@ -1752,6 +1752,38 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_row_of_an_arabic_paragraph_keeps_its_direction() -> Result<()> {
+        let platform_text_system = Arc::new(text_system()?);
+        let text_system = Arc::new(gpui::TextSystem::new(platform_text_system));
+        let window_text_system = gpui::WindowTextSystem::new(text_system);
+        let head = "\u{0633}\u{0644}\u{0627}\u{0645} \u{0639}\u{0644}\u{064a}\u{0643}\u{0645} \u{064a}\u{0627} \u{0635}\u{062f}\u{064a}\u{0642}\u{064a} ";
+        let text: SharedString = format!("{head}Phoenix \u{062c}\u{0645}\u{064a}\u{0644}").into();
+        let run = |len| gpui::TextRun {
+            len,
+            font: gpui::font("IBM Plex Sans"),
+            ..Default::default()
+        };
+        let font_size = gpui::px(14.0);
+        let prefix: SharedString = format!("{head}P").into();
+        let wrap_width =
+            window_text_system.shape_text(prefix.clone(), font_size, &[run(prefix.len())], None, None)?[0].width();
+        let lines = window_text_system.shape_text(text.clone(), font_size, &[run(text.len())], Some(wrap_width), None)?;
+        let line = &lines[0];
+        assert_eq!(line.wrap_boundaries().len(), 1, "{:?}", line.wrap_boundaries());
+        let boundary = line.wrap_boundaries()[0];
+        let row: Vec<(Pixels, usize)> = line.runs()[boundary.run_ix..]
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(|g| (g.position.x, g.index)))
+            .collect();
+        assert!(row.iter().all(|&(_, index)| index >= head.len() && index < text.len()), "{row:?}");
+        let latin = head.len()..head.len() + "Phoenix".len();
+        let latin_left = row.iter().filter(|g| latin.contains(&g.1)).map(|g| g.0).min().unwrap();
+        let arabic_right = row.iter().filter(|g| g.1 > latin.end).map(|g| g.0).max().unwrap();
+        assert!(latin_left > arabic_right, "the Latin word leads the row on the right: {row:?}");
+        Ok(())
+    }
+
+    #[test]
     fn right_to_left_paragraph_wraps_from_its_first_word() -> Result<()> {
         let platform_text_system = Arc::new(text_system()?);
         let text_system = Arc::new(gpui::TextSystem::new(platform_text_system));
