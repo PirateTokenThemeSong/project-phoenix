@@ -1780,6 +1780,11 @@ mod tests {
             }
         }
         assert_eq!(rows.len(), boundaries.len() + 1);
+        for (row, boundary) in rows.iter().skip(1).zip(&boundaries) {
+            let first = &line.runs()[boundary.run_ix].glyphs[boundary.glyph_ix];
+            let left = row.iter().map(|g| g.0).min().unwrap();
+            assert_eq!(first.position.x, left, "a row starts at its leftmost glyph: {row:?}");
+        }
         assert!(rows[0].iter().any(|&(_, index)| index == 0));
         let mut previous_max = 0;
         for row in &rows {

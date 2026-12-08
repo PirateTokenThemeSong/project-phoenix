@@ -807,18 +807,36 @@ impl LineLayoutCache {
                 });
             }
             let offset = merged.width;
-            merged.runs.extend(piece.runs.iter().filter(|run| !run.glyphs.is_empty()).map(|run| ShapedRun {
-                font_id: run.font_id,
-                glyphs: run
-                    .glyphs
-                    .iter()
-                    .map(|glyph| ShapedGlyph {
-                        position: point(glyph.position.x + offset, glyph.position.y),
-                        index: glyph.index + range.start,
-                        ..glyph.clone()
+            let mut glyphs: Vec<(FontId, ShapedGlyph)> = piece
+                .runs
+                .iter()
+                .flat_map(|run| {
+                    run.glyphs.iter().map(move |glyph| {
+                        (
+                            run.font_id,
+                            ShapedGlyph {
+                                position: point(glyph.position.x + offset, glyph.position.y),
+                                index: glyph.index + range.start,
+                                ..glyph.clone()
+                            },
+                        )
                     })
-                    .collect(),
-            }));
+                })
+                .collect();
+            glyphs.sort_by(|a, b| a.1.position.x.0.total_cmp(&b.1.position.x.0));
+            let first_run = merged.runs.len();
+            for (font_id, glyph) in glyphs {
+                let joins = merged.runs.len() > first_run
+                    && merged.runs.last().is_some_and(|run| run.font_id == font_id);
+                if let (true, Some(run)) = (joins, merged.runs.last_mut()) {
+                    run.glyphs.push(glyph);
+                } else {
+                    merged.runs.push(ShapedRun {
+                        font_id,
+                        glyphs: vec![glyph],
+                    });
+                }
+            }
             merged.width += piece.width;
             merged.ascent = merged.ascent.max(piece.ascent);
             merged.descent = merged.descent.max(piece.descent);
