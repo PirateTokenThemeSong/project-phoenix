@@ -397,7 +397,7 @@ pub const PANELS_OVERLAP: f32 = 16.;
 pub fn panels<H: SidebarHost>(app: &H, cx: &mut Context<H>) -> impl IntoElement {
     div()
         .flex_none()
-        .w(z(m::SERVER_BAR_W + crate::sidebar_resize::width()))
+        .w(z(m::SERVER_BAR_W + crate::sidebar_resize::width() - 1. + phoenix_ui_kit::viewport::hairline_css()))
         .mt(z(-10. - PANELS_OVERLAP))
         .relative()
         .child(div().absolute().top(z(10.)).bottom_0().left_0().w(z(m::server_bar_w())).bg(frame_bg(Palette::BG_TERTIARY)))

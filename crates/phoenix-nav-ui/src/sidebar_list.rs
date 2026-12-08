@@ -161,11 +161,12 @@ fn guild_rows<H: SidebarListHost>(app: &H, g: Id) -> Vec<SidebarRow> {
 }
 
 fn frame_border() -> impl IntoElement {
-    div().absolute().inset_0().border_l_1().border_t_1().border_color(c(Palette::APP_FRAME_BORDER)).rounded_tl(z(m::FRAME_RADIUS))
+    let hair = z(phoenix_ui_kit::viewport::hairline_css());
+    div().absolute().inset_0().border_l(hair).border_t(hair).border_color(c(Palette::APP_FRAME_BORDER)).rounded_tl(z(m::FRAME_RADIUS))
 }
 
 pub fn render<H: SidebarListHost>(app: &H, cx: &mut Context<H>) -> AnyElement {
-    let width = z(sidebar_resize::width() + m::sidebar_extra_w());
+    let width = z(sidebar_resize::width() + m::sidebar_extra_w() - 1. + phoenix_ui_kit::viewport::hairline_css());
     if let Some(sidebar) = H::discovery_sidebar(cx) {
         return div()
             .w(width)
@@ -214,7 +215,7 @@ pub fn render<H: SidebarListHost>(app: &H, cx: &mut Context<H>) -> AnyElement {
             .flex_1()
             .min_h_0()
             .when(guild.is_some(), |d| d.mr(z(1.)).mb(z(3.)))
-            .when(guild.is_none(), |d| d.ml(z(1.)).mb(z(-1.)))
+            .when(guild.is_none(), |d| d.ml(z(phoenix_ui_kit::viewport::hairline_css())).mb(z(-1.)))
             .relative()
             .group(scrollbar::THIN_FADE_GROUP)
             .when(favorites, |d| d.on_mouse_down(gpui::MouseButton::Right, |ev, w, _| H::open_favorites_add(ev.position, w)))

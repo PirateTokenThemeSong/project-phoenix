@@ -109,6 +109,7 @@ pub fn record_viewport(window: &gpui::Window) -> f32 {
     VIEWPORT_H_CSS.store(vh.to_bits(), std::sync::atomic::Ordering::Relaxed);
     let vw = f32::from(window.viewport_size().width) / zoom();
     phoenix_ui_kit::viewport::set_viewport_w_css(vw);
+    phoenix_ui_kit::viewport::set_scale_factor(window.scale_factor());
     DREW_WIN_BUTTONS.store(client_decorated(window), std::sync::atomic::Ordering::Relaxed);
     vw
 }

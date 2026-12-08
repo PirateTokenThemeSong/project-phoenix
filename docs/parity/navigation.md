@@ -322,6 +322,7 @@ Demo renders: `views modal-onboarding`, `modal-onboarding-q`, `modal-onboarding-
 
 ## Sweep 02/12 (01-salon)
 - ✅ Channel list column width: `PHX_SIDEBAR_W` is the client's `.sidebarList_` width (`calc(var(--custom-guild-sidebar-width) - var(--custom-guild-list-width) - 1px)` + 1 px border, measured 261.7 at `--custom-guild-sidebar-width: 334px`), so `SERVER_BAR_W - server_bar_w()` (8 px) is taken off before it becomes the list width. Before: 270.7 px column for 261.7.
+- ✅ Channel list border at fractional scales: 795186 `.sidebarList_pog62O` is `width: calc(... - 1px)` content box plus a `border-inline-start: 1px`, and Chromium snaps that border to whole device pixels (dump vanilla-friends-all.json at dpr 1.5: `sidebarList_` width 335px, border 0.666667px, `sidebar_pog62O` 415.667px, `page_pog62O` 864.333px, `peopleColumn_zrUwGA` 503.667px). The list is therefore `W - 1 + hairline` wide (`viewport::hairline_css`, one device pixel), with the same hairline for its frame border and the DM list inset; at dpr 1 nothing changes. Before: the column kept the full 336 px at dpr 1.5 and the Friends column was 503.3 px for 503.667.
 - ✅ Collapsed categories in real_shots mirror the client's `#channels [aria-expanded]` (chevron rotated -90° via `.collapsed_yOdhm_ .icon_yOdhm_ { --custom-icon-collapse-rotate: -90deg }`).
 - ❌ Channel list / chat heights: the client's `#channels` scroller runs under the floating user panel (bottom 646.7 vs Phoenix 632.7) and the messages scroller under the composer (650.7 vs 634.7). Structural, not done.
 
