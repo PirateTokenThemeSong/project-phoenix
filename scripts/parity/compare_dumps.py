@@ -465,9 +465,9 @@ def run_steps(inst, steps):
         wait = s.pop("wait", 0.35)
         reveal = s.pop("reveal", None)
         if "glob" in s:
-            pat = s.pop("glob")
+            pat, label = s.pop("glob"), s.pop("text", None)
             end = time.time() + 20
-            while not (hits := sorted((e for e in inst.call("ui_tree")["elements"] if fnmatch.fnmatchcase(e["id"], pat) and e.get("bounds")), key=lambda e: e["bounds"][1])):
+            while not (hits := sorted((e for e in inst.call("ui_tree")["elements"] if fnmatch.fnmatchcase(e["id"], pat) and e.get("bounds") and (label is None or norm(e.get("text")) == norm(label))), key=lambda e: e["bounds"][1])):
                 if time.time() > end:
                     raise RuntimeError(f"{pat} never showed up")
                 time.sleep(0.4)

@@ -3620,7 +3620,8 @@
     },
     {
      "tool": "hover",
-     "id": "menu-item-menu-sub-19",
+     "glob": "menu-item-menu-sub-*",
+     "text": "Rôles",
      "wait": 0.8
     }
    ],

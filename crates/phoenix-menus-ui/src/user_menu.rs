@@ -109,7 +109,7 @@ pub fn render<H: UserMenuHost>(app: &H, cx: &mut Context<H>) -> Option<AnyElemen
     let rel = app.relation(u);
     let bot = app.user(u).is_some_and(|x| x.bot);
     if !me && !bot && rel.friend && !rel.blocked {
-        items.push(act(&e, phoenix_i18n::t!("menu.call"), Rc::new(move |a: &mut H, _, _, cx| a.open_call_ui(u, cx))));
+        items.push(act(&e, phoenix_i18n::t!("menu.start_call"), Rc::new(move |a: &mut H, _, _, cx| a.open_call_ui(u, cx))));
     }
     if !me && !app.streamer_hides_info() {
         items.push(

@@ -26,7 +26,8 @@ impl UserMenuHost for PhoenixApp {
     }
 
     fn user_in_voice(&self, user: Id) -> bool {
-        self.channels.values().any(|c| c.kind != crate::model::ChannelKind::Category && c.voice_users.contains(&user))
+        self.channels.values().any(|c| c.guild.is_some() && c.kind != crate::model::ChannelKind::Category && c.voice_users.contains(&user))
+            || self.parity.call_users.values().any(|users| users.contains(&user))
     }
 
     fn note_label(&self, user: Id) -> &'static str {
