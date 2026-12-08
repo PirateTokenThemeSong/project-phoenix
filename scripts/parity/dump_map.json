@@ -1271,6 +1271,16 @@
      }
     },
     {
+     "phoenix": "button-send-fr",
+     "dump": {
+      "cls": "button_F7qvhY",
+      "within": [
+       200,
+       210
+      ]
+     }
+    },
+    {
      "phoenix": "add-friend-note",
      "dump": {
       "cls": "friendNoteTextArea_jF-DiS"
@@ -6226,6 +6236,28 @@
       "cls": "channelTextArea_z_gUBg"
      }
     }
+   ],
+   "detail": [
+    {
+     "glob": "sidebar#*",
+     "role": [
+      "channel"
+     ],
+     "by": "text",
+     "scope": {
+      "phoenix": "sidebar",
+      "dump": {
+       "cls": "scroller_Bce46W"
+      }
+     },
+     "dump": {
+      "climb": "dm_zln_tS"
+     },
+     "ignore": [
+      "x",
+      "w"
+     ]
+    }
    ]
   },
   "home": {
@@ -6264,6 +6296,26 @@
      "dump": {
       "climb": "member_Iy0c7A"
      }
+    },
+    {
+     "glob": "sidebar#*",
+     "role": [
+      "channel"
+     ],
+     "by": "text",
+     "scope": {
+      "phoenix": "sidebar",
+      "dump": {
+       "cls": "scroller_Bce46W"
+      }
+     },
+     "dump": {
+      "climb": "dm_zln_tS"
+     },
+     "ignore": [
+      "x",
+      "w"
+     ]
     }
    ]
   },

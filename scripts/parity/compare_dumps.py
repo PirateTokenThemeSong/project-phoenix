@@ -3,6 +3,7 @@ import argparse
 import datetime
 import fnmatch
 import json
+import math
 import os
 import re
 import shutil
@@ -21,6 +22,8 @@ ROWS = Path(__file__).with_name("row_map.json")
 PARITY_MOCK = Path(os.environ.get("PHX_MOCK_PARITY", OUT / "parity-mock.json"))
 BIN = Path(os.environ.get("PHX_BIN", Path.home() / "discord-phoenix/int-bin")) / "automation_host"
 TOL = 1.0
+DPRS = (1, 1.25, 1.5, 1.75, 2, 2.5, 3)
+SNAPPED = ("border-top", "border-bottom", "border-left", "border-right", "outline")
 INTERACTIVE = {"link", "button", "tab", "menuitem", "menuitemradio", "menuitemcheckbox", "switch", "checkbox", "radio", "option", "treeitem", "listitem", "dialog", "textbox", "combobox", "searchbox", "slider"}
 
 
@@ -41,13 +44,15 @@ class Instance:
             ui["hwaccel"] = widths["hwaccel"]
         if ui:
             (self.run / "config" / "settings.json").write_text(json.dumps({"ui": ui}))
+        dpr = widths.get("dpr", 1)
         if widths.get("thread"):
             (self.run / "config" / "thread_sidebar_width").write_text(f"{widths['thread']:g}\n")
         d = 300 + os.getpid() % 500
         while Path(f"/tmp/.X{d}-lock").exists():
             d += 1
         self.display = f":{d}"
-        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1920x1200x24", "-nolisten", "tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        screen = f"{max(1920, math.ceil(w * dpr) + 8)}x{max(1200, math.ceil(h * dpr) + 8)}x24"
+        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", screen, "-nolisten", "tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         while subprocess.run(["xdpyinfo", "-display", self.display], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
             if self.xvfb.poll() is not None:
                 raise RuntimeError(f"Xvfb {self.display} did not start")
@@ -60,6 +65,8 @@ class Instance:
             env["PHX_MOCK_PARITY"] = str(PARITY_MOCK)
         if widths.get("billing"):
             env["PHX_MOCK_BILLING"] = str(widths["billing"])
+        if dpr != 1:
+            env["PHX_SCALE"] = f"{dpr:g}"
         if widths.get("sidebar"):
             env["PHX_SIDEBAR_W"] = f"{widths['sidebar']:g}"
         self.log = open(self.run / "host.log", "w")
@@ -123,13 +130,29 @@ def norm(s):
     return re.sub(r"\s+", " ", (s or "").replace(" ", " ")).strip().lower()
 
 
+def infer_dpr(nodes):
+    widths = set()
+    for n in nodes:
+        s = n.get("style") or {}
+        for k in SNAPPED:
+            m = re.match(r"([\d.]+)px", s.get(k) or "")
+            if m and float(m.group(1)) % 1:
+                widths.add(float(m.group(1)))
+    if not widths:
+        return 1
+    return next((d for d in DPRS if all(abs(v * d - round(v * d)) < 0.02 for v in widths)), 1)
+
+
 class Dump:
-    def __init__(self, path):
+    def __init__(self, path, dpr=None):
         d = json.loads(path.read_text())
         self.path = path
         self.viewport = tuple(d["viewport"])
         self.nodes = d["nodes"]
-        self.widths = {k: w for k, w in (("sidebar", self.width("sidebarList_")), ("thread", self.width("threadSidebar"))) if w}
+        self.dpr = dpr or d.get("dpr") or infer_dpr(self.nodes)
+        self.widths = {k: w for k, w in (("sidebar", self.sidebar_width()), ("thread", self.width("threadSidebar"))) if w}
+        if self.dpr != 1:
+            self.widths["dpr"] = self.dpr
         cls = d.get("htmlClass", "").split()
         theme = next((i for c, i in (("theme-midnight", 3), ("theme-darker", 2), ("theme-light", 0), ("theme-dark", 1)) if c in cls), None)
         if theme is not None:
@@ -139,6 +162,13 @@ class Dump:
         sources = sum(1 for n in self.nodes if "paymentSourceRow_" in n["cls"] and n["box"][3] == 42)
         if sources:
             self.widths["billing"] = sources
+
+    def sidebar_width(self):
+        n = next((n for n in self.nodes if n["box"][2] > 0 and any(c.startswith("sidebarList_") for c in n["cls"].split())), None)
+        if n is None:
+            return None
+        css = px((n.get("style") or {}).get("width"))
+        return round(css + 1, 3) if css else n["box"][2]
 
     def width(self, cls):
         return next((n["box"][2] for n in self.nodes if n["box"][2] > 0 and any(c.startswith(cls) for c in n["cls"].split())), None)
@@ -585,6 +615,7 @@ def main():
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--recompare", type=Path, default=None, help="pair and compare again the Phoenix trees saved by an earlier run (no new measurement)")
     ap.add_argument("--reuse", type=Path, default=None, help="apply the row table to the reports of an earlier run instead of measuring")
+    ap.add_argument("--dpr", type=float, default=None, help="render Phoenix at this scale instead of the dump's own (default: the dump's dpr field, else inferred from its device-pixel-snapped borders)")
     a = ap.parse_args()
     cfg = json.loads(MAP.read_text())
     if a.reuse:
@@ -624,7 +655,7 @@ def main():
         if not p.exists():
             print(f"skip {n}: no such dump", file=sys.stderr)
             continue
-        d = Dump(p)
+        d = Dump(p, a.dpr)
         groups.setdefault((*d.viewport, json.dumps(d.widths, sort_keys=True), n if cfg["dumps"][n].get("isolate") else ""), []).append((n, d))
     summary, changed, t0, results = [], [], time.time(), {}
     for (w, h, wk, solo), items in sorted(groups.items(), key=lambda g: (g[0][3], g[0][2])):
@@ -654,10 +685,10 @@ def main():
                     print(f"{n}: {e}", file=sys.stderr)
                     continue
                 stem = n.removesuffix(".json")
-                (out / f"{stem}.json").write_text(json.dumps({"dump": n, "viewport": [w, h], "measured": when, "elements": rows, "phoenix_tree": tree}, indent=1, ensure_ascii=False))
+                (out / f"{stem}.json").write_text(json.dumps({"dump": n, "viewport": [w, h], "dpr": d.dpr, "measured": when, "elements": rows, "phoenix_tree": tree}, indent=1, ensure_ascii=False))
                 (out / f"{stem}.md").write_text(report_md(n, spec, rows, when))
                 ok = sum(r["status"] == "OK" for r in rows)
-                summary.append({"dump": n, "view": spec.get("view", ""), "note": spec.get("note", ""), "matched": sum("delta" in r for r in rows), "ok": ok, "total": len(rows)})
+                summary.append({"dump": n, "dpr": d.dpr, "view": spec.get("view", ""), "note": spec.get("note", ""), "matched": sum("delta" in r for r in rows), "ok": ok, "total": len(rows)})
                 print(f"{n}: {ok}/{len(rows)} OK", flush=True)
                 results[n] = rows
                 if a.apply:
