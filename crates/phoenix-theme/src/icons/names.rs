@@ -280,6 +280,7 @@ pub const MAP: &[(&str, &[&str])] = &[
     ("mod/user-minus", &["UserMinusIcon"]),
     ("mod/hammer", &["HammerIcon"]),
     ("mod/clock-warning", &["ClockWarningIcon"]),
+    ("menu/clock-x", &["ClockXIcon"]),
     ("mod/chat-warning", &["ChatWarningIcon"]),
     ("shield", &["ShieldIcon"]),
     ("settings-info", &["SettingsInfoIcon"]),

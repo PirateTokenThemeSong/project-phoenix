@@ -1,12 +1,12 @@
 use std::cell::Cell;
 use std::ops::Range;
 
-use gpui::{AnyElement, App, Corner, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, Styled, Window, div, point, prelude::FluentBuilder, px};
+use gpui::{AnyElement, Anchor, App, Div, Entity, EntityId, InteractiveElement, IntoElement, MouseButton, ParentElement, StatefulInteractiveElement, Styled, Window, div, point, prelude::FluentBuilder, px};
 use gpui_component::input::TextareaState;
 use phoenix_theme::{c, generated::idx, tok, z};
 
 thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
+    static ARMED: Cell<Option<EntityId>> = const { Cell::new(None) };
 }
 
 const BTN: f32 = 32.;
@@ -69,12 +69,32 @@ impl Mark {
     }
 }
 
-pub fn arm(on: bool) {
-    ARMED.with(|a| a.set(on));
+fn arm(target: Option<EntityId>) {
+    ARMED.with(|a| a.set(target));
 }
 
-pub fn armed() -> bool {
+fn armed() -> Option<EntityId> {
     ARMED.with(Cell::get)
+}
+
+fn disarm(w: &mut Window) {
+    if armed().is_some() {
+        arm(None);
+        w.refresh();
+    }
+}
+
+pub fn track(el: Div, area: &Entity<TextareaState>) -> Div {
+    let id = area.entity_id();
+    el.capture_any_mouse_down(|_, _, _| arm(None))
+        .capture_any_mouse_up(move |ev, w, _| {
+            if ev.button == MouseButton::Left {
+                arm(Some(id));
+                w.refresh();
+            }
+        })
+        .capture_key_down(|_, w, _| disarm(w))
+        .on_mouse_down_out(|_, w, _| disarm(w))
 }
 
 fn line_start(text: &str, at: usize) -> usize {
@@ -139,7 +159,7 @@ fn apply(area: &Entity<TextareaState>, mark: Mark, window: &mut Window, cx: &mut
         s.set_value(out, window, cx);
         s.set_selected_range(range, cx);
     });
-    arm(true);
+    arm(Some(area.entity_id()));
     window.refresh();
 }
 
@@ -170,7 +190,7 @@ fn button(area: &Entity<TextareaState>, mark: Mark, on: bool) -> AnyElement {
 }
 
 pub fn render(area: &Entity<TextareaState>, focused: bool, cx: &App) -> Option<AnyElement> {
-    if !armed() || !focused {
+    if armed() != Some(area.entity_id()) || !focused {
         return None;
     }
     let st = area.read(cx);
@@ -210,7 +230,16 @@ pub fn render(area: &Entity<TextareaState>, focused: bool, cx: &App) -> Option<A
     for m in Mark::BLOCK {
         bar = bar.child(button(area, m, active(&text, &sel, m)));
     }
-    Some(gpui::deferred(gpui::anchored().position(at).anchor(Corner::BottomLeft).snap_to_window_with_margin(z(8.)).child(bar)).with_priority(3).into_any_element())
+    let el = gpui::deferred(
+        gpui::anchored()
+            .position_mode(gpui::AnchoredPositionMode::Window)
+            .anchor(Anchor::BottomLeft)
+            .snap_to_window_with_margin(z(8.))
+            .position(at)
+            .child(bar),
+    )
+    .with_priority(3);
+    Some(div().absolute().top_0().left_0().child(el).into_any_element())
 }
 
 #[cfg(test)]

@@ -70,6 +70,10 @@ pub trait MenuHost: SysHost + crate::actions::ChatActionsHost + crate::message_e
     fn menu_speaking(channel: Id, msg: Id) -> bool;
     fn menu_toggle_speak(&mut self, channel: Id, msg: Id, cx: &mut Context<Self>);
     fn menu_remove_reactions(&mut self, channel: Id, msg: Id, emoji: Option<Reaction>, cx: &mut Context<Self>);
+    fn menu_poll_open(msg: Id) -> bool;
+    fn menu_has_reminder(msg: Id) -> bool;
+    fn menu_complete_reminder(&mut self, channel: Id, msg: Id, cx: &mut Context<Self>);
+    fn menu_end_poll(&mut self, channel: Id, msg: Id, cx: &mut Context<Self>);
     fn menu_delete(&mut self, channel: Id, msg: Id, skip_confirm: bool, cx: &mut Context<Self>) {
         crate::message_ext::MessageExtHost::request_delete(self, channel, msg, skip_confirm, cx)
     }
@@ -150,7 +154,14 @@ fn quick_strip<H: MenuHost>(e: &Entity<H>, ch: Id, id: Id, quick: Vec<QuickReact
 }
 
 fn reminder_items<H: MenuHost>(e: &Entity<H>, ch: Id, id: Id) -> Vec<MenuItem> {
-    let mut out = vec![MenuItem::Label(t!("msg.remind.group"))];
+    let mut out = Vec::new();
+    if H::menu_has_reminder(id) {
+        out.push(item(t!("msg.remind.complete"), Some(phoenix_theme::icons::path("check-small")), closing(e, move |a, cx| a.menu_complete_reminder(ch, id, cx))));
+        out.push(MenuItem::Separator);
+        out.push(MenuItem::Label(t!("msg.remind.edit")));
+    } else {
+        out.push(MenuItem::Label(t!("msg.remind.group")));
+    }
     out.extend(REMINDERS.iter().map(|&(k, secs)| item(t!(k), None, act(e, move |a, cx| a.remind_message(ch, id, due_for(secs), cx)))));
     if let Some(due) = next_monday_9am(chrono::Local::now()) {
         out.push(item(t!("msg.remind.monday"), None, act(e, move |a, cx| a.remind_message(ch, id, due, cx))));
@@ -242,7 +253,9 @@ pub fn message_menu<H: crate::favorites::ReactionPickerHost>(app: &H, m: MenuSta
             ee.update(cx, |a, cx| a.menu_pin(ch, id, skip, cx))
         }));
     }
-    items.push(item(t!("msg.bookmark"), Some(phoenix_theme::icons::path("menu/bookmark")), closing(&e, move |a, cx| a.menu_bookmark(ch, id, cx))));
+    if !H::menu_has_reminder(id) {
+        items.push(item(t!("msg.bookmark"), Some(phoenix_theme::icons::path("menu/bookmark")), closing(&e, move |a, cx| a.menu_bookmark(ch, id, cx))));
+    }
     items.push(MenuItem::submenu_with_icon(t!("msg.remind"), "inbox/clock", reminder_items(&e, ch, id)));
     let apps = app.menu_app_items(ch, id, cx);
     let apps = if apps.is_empty() { vec![MenuItem::disabled(t!("menu.apps_none"), None)] } else { apps };
@@ -255,6 +268,9 @@ pub fn message_menu<H: crate::favorites::ReactionPickerHost>(app: &H, m: MenuSta
     if has_text {
         let label = if H::menu_speaking(ch, id) { t!("tts.stop") } else { t!("msg.speak") };
         items.push(item(label, Some(phoenix_theme::icons::path("menu/speak")), closing(&e, move |a, cx| a.menu_toggle_speak(ch, id, cx))));
+    }
+    if own && H::menu_poll_open(id) {
+        items.push(item(t!("msg.end_poll"), Some(phoenix_theme::icons::path("menu/clock-x")), closing(&e, move |a, cx| a.menu_end_poll(ch, id, cx))));
     }
     if let Some(info) = app.menu_interaction_item(id, &e) {
         items.push(info);

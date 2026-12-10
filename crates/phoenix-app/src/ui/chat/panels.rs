@@ -200,6 +200,34 @@ impl phoenix_chat_ui::message_menu::MenuHost for PhoenixApp {
     fn menu_remove_reactions(&mut self, ch: crate::model::Id, id: crate::model::Id, emoji: Option<crate::model::Reaction>, cx: &mut Context<Self>) {
         self.remove_reactions(ch, id, emoji, cx)
     }
+
+    fn menu_poll_open(id: crate::model::Id) -> bool {
+        crate::commands::store::get(id).and_then(|p| p.poll.clone()).is_some_and(|p| !p.ended(chrono::Utc::now().timestamp()))
+    }
+
+    fn menu_has_reminder(id: crate::model::Id) -> bool {
+        phoenix_actions::reminders::list().iter().any(|m| m.id == id)
+    }
+
+    fn menu_complete_reminder(&mut self, ch: crate::model::Id, id: crate::model::Id, cx: &mut Context<Self>) {
+        self.clear_reminder(ch, id, cx)
+    }
+
+    fn menu_end_poll(&mut self, ch: crate::model::Id, id: crate::model::Id, cx: &mut Context<Self>) {
+        let before = crate::commands::store::get(id).and_then(|p| p.poll.clone());
+        crate::commands::store::update_poll(id, |p| p.finalized = true);
+        self.refresh_message(ch, id);
+        self.parity_request(crate::commands::ParityRequest::EndPoll { channel: ch, message: id }, cx, move |a, res, cx| {
+            if let Err(e) = res {
+                if let Some(old) = before {
+                    crate::commands::store::update_poll(id, |p| *p = old);
+                }
+                a.refresh_message(ch, id);
+                a.parity_toast(e.0, cx);
+            }
+        });
+        cx.notify();
+    }
 }
 
 impl ThreadHost for PhoenixApp {

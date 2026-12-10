@@ -2199,6 +2199,25 @@ impl Backend for MockBackend {
                     })))
                 })
             }
+            ParityRequest::CreatePoll { channel, question, answers, hours, multi } => {
+                use phoenix_discord::message_store::{self as store, Parts, PollAnswer, PollView};
+                let Ok(mut i) = self.inner.lock() else { return Box::pin(async { Err(BackendError("poisoned".into())) }) };
+                i.next_id += 1;
+                let m = Message { id: Id(i.next_id), channel, author: ME, timestamp: now(), ..Default::default() };
+                i.history.entry(channel).or_default().push(m.clone());
+                drop(i);
+                let answers = answers.into_iter().enumerate().map(|(n, (text, _))| PollAnswer { id: n as u32 + 1, text, emoji: None, count: 0, me: false }).collect();
+                let poll = PollView { question, answers, multi, expiry: Some(now() + i64::from(hours) * 3600), finalized: false };
+                store::insert(m.id, Parts { app: Id(0), flags: 0, components: vec![], poll: Some(poll) });
+                let out = m.clone();
+                self.emit_later(Duration::from_millis(20), move || AppEvent::MessageCreate(out));
+                Box::pin(async move { Ok(ParityReply::Messages(vec![m])) })
+            }
+            ParityRequest::VotePoll { .. } => Box::pin(async { Ok(ParityReply::Done) }),
+            ParityRequest::EndPoll { message, .. } => {
+                phoenix_discord::message_store::update_poll(message, |p| p.finalized = true);
+                Box::pin(async { Ok(ParityReply::Done) })
+            }
             _ => Box::pin(async { Err(phoenix_backend::backend::BackendError("Not available offline.".into())) }),
         }
     }

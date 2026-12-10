@@ -326,8 +326,9 @@ pub fn edit_box<H: MessageExtHost>(app: &H, entity: &Entity<H>, msg: &Message, c
                         .text_size(fz(16.))
                         .line_height(fz(22.))
                         .text_color(c(Palette::TEXT_NORMAL))
+                        .children(crate::format_bar::render(&input, true, cx))
                         .child(
-                            div().mx(z(-4.)).child(
+                            crate::format_bar::track(div().mx(z(-4.)), &input).child(
                                 gpui_component::input::Textarea::new(&input)
                                     .token(crate::rich_input::render_token)
                                     .context_menu({
