@@ -103,6 +103,10 @@ impl Probe<'_> {
     }
 
     fn measure(&mut self, name: &str, frames: usize, mut step: impl FnMut(&mut Self, usize)) {
+        if skipped(name) {
+            return;
+        }
+        let c0 = cpu_secs();
         let (a0, b0) = counts();
         let mut times = Vec::with_capacity(frames);
         for i in 0..frames {
@@ -112,9 +116,10 @@ impl Probe<'_> {
             times.push(t.elapsed().as_micros() as u64);
         }
         let (a1, b1) = counts();
+        let cpu_us = ((cpu_secs() - c0) * 1e6) as u64 / frames as u64;
         let stats = stats(&mut times);
         println!(
-            "{name} {stats} allocs={} bytes={}",
+            "{name} {stats} cpu_us={cpu_us} allocs={} bytes={}",
             (a1 - a0) / frames as u64,
             (b1 - b0) / frames as u64
         );
@@ -123,6 +128,10 @@ impl Probe<'_> {
 
 impl Probe<'_> {
     fn measure_cached(&mut self, name: &str, frames: usize, mut step: impl FnMut(&mut Self, usize)) {
+        if skipped(name) {
+            return;
+        }
+        let c0 = cpu_secs();
         let (a0, b0) = counts();
         let mut times = Vec::with_capacity(frames);
         let (mut last, mut drawn, mut peak) = (a0, 0, 0);
@@ -139,9 +148,14 @@ impl Probe<'_> {
             last = a;
         }
         let (a1, b1) = counts();
+        let cpu_us = ((cpu_secs() - c0) * 1e6) as u64 / frames as u64;
         let stats = stats(&mut times);
-        println!("{name} {stats} allocs={} bytes={} busy_frames={drawn}/{frames} peak_allocs={peak}", (a1 - a0) / frames as u64, (b1 - b0) / frames as u64);
+        println!("{name} {stats} cpu_us={cpu_us} allocs={} bytes={} busy_frames={drawn}/{frames} peak_allocs={peak}", (a1 - a0) / frames as u64, (b1 - b0) / frames as u64);
     }
+}
+
+fn skipped(name: &str) -> bool {
+    std::env::var("PHX_FRAMES_ONLY").is_ok_and(|only| !only.split(',').any(|p| !p.is_empty() && name.starts_with(p)))
 }
 
 fn stats(times: &mut [u64]) -> String {
@@ -271,6 +285,9 @@ fn cpu_secs() -> f64 {
 
 impl Probe<'_> {
     fn live(&mut self, name: &str, frames: usize, mut step: impl FnMut(&mut Self, usize)) {
+        if skipped(name) {
+            return;
+        }
         let (c0, w0) = (cpu_secs(), Instant::now());
         let mut times = Vec::with_capacity(frames);
         for i in 0..frames {
