@@ -296,7 +296,7 @@ impl phoenix_chat_ui::message_view::ChatViewHost for PhoenixApp {
         crate::shortcuts::message::focused().map(|f| f.1)
     }
     fn mv_notify_pane(entity: &Entity<Self>, cx: &mut App) {
-        crate::ui::region::notify_pane(entity, cx)
+        crate::ui::region::notify_rows(entity, cx)
     }
     fn mv_mark_unread_from(&mut self, channel: Id, msg: Id, cx: &mut Context<Self>) {
         self.mark_unread_from(channel, msg, cx)

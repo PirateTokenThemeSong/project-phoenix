@@ -64,7 +64,6 @@ pub use phoenix_chat_ui::row::*;
 pub use phoenix_chat_ui::message_bits::{discovery_notice_text, edited_marker, edited_overlay, embed_player, format_time_tooltip, time_tooltip};
 
 pub fn render(app: &PhoenixApp, window: &mut Window, cx: &mut Context<PhoenixApp>, in_voice_panel: bool) -> impl IntoElement {
-    let entity = cx.entity();
     skeleton::set_window_height(f32::from(window.viewport_size().height));
     if let Some(channel) = app.sel.channel.and_then(|id| app.channels.get(&id))
         && channel.guild.is_none()
@@ -133,27 +132,10 @@ pub fn render(app: &PhoenixApp, window: &mut Window, cx: &mut Context<PhoenixApp
                         .children(crate::ui::join_flow::verification_banner(app, cx))
                         .children(phoenix_chat_ui::header::discovery_notice(app, cx))
                         .children(crate::ui::join_flow::nsfw_gate(app, cx))
-                        .child(
-                            crate::ui::a11y::named(div().id("chat-messages"), gpui::Role::List, || crate::t!("a11y.messages_in", name = a11y_channel()))
-                                .flex_1()
-                                .min_h_0()
-                                .relative()
-                                .mb(z(-16.))
-                                .on_mouse_down(gpui::MouseButton::Left, selection::on_down)
-                                .child(rows::keep_anchor(entity.clone(), row))
-                                .child(rows::measure_ahead(entity.clone(), row))
-                                .child(
-                                    list(app.lists.message_list.clone(), move |ix, _w, cx| row(&entity, ix, cx))
-                                        .size_full()
-                                        .pr(z(16.))
-                                        .pb(z(16.)),
-                                )
-                                .child(rows::load_when_visible(cx.entity()))
-                                .child(selection::listener(app.lists.message_list.clone()))
-                                .children(scrollbar::auto_scrollbar(&app.lists.message_list, app.sel.channel.map_or(0, |c| c.0)))
-                                .children(panels::new_messages_bar(app, cx))
-                                .children(panels::jump_bar(app, cx)),
-                        )
+                        .child(match app.regions.as_ref().filter(|_| !in_voice_panel) {
+                            Some(r) => r.messages(),
+                            None => messages(app, cx).flex_1().min_h_0().mb(z(-16.)).into_any_element(),
+                        })
                         .child(composer::render(app, window, cx))
                         .children(panels::drop_overlay(app, file_drop::Zone::Chat, app.sel.channel, cx))
                         .children(crate::ui::forum::render(app, cx)),
@@ -214,6 +196,27 @@ pub fn render(app: &PhoenixApp, window: &mut Window, cx: &mut Context<PhoenixApp
     } else {
         main.into_any_element()
     }
+}
+
+pub(crate) fn messages(app: &PhoenixApp, cx: &mut Context<PhoenixApp>) -> gpui::Stateful<gpui::Div> {
+    let entity = cx.entity();
+    let a11y_channel = || app.sel.channel.and_then(|c| app.channels.get(&c)).map(|c| c.name.clone()).unwrap_or_default();
+    crate::ui::a11y::named(div().id("chat-messages"), gpui::Role::List, || crate::t!("a11y.messages_in", name = a11y_channel()))
+        .relative()
+        .on_mouse_down(gpui::MouseButton::Left, selection::on_down)
+        .child(rows::keep_anchor(entity.clone(), row))
+        .child(rows::measure_ahead(entity.clone(), row))
+        .child(
+            list(app.lists.message_list.clone(), move |ix, _w, cx| row(&entity, ix, cx))
+                .size_full()
+                .pr(z(16.))
+                .pb(z(16.)),
+        )
+        .child(rows::load_when_visible(cx.entity()))
+        .child(selection::listener(app.lists.message_list.clone()))
+        .children(scrollbar::auto_scrollbar(&app.lists.message_list, app.sel.channel.map_or(0, |c| c.0)))
+        .children(panels::new_messages_bar(app, cx))
+        .children(panels::jump_bar(app, cx))
 }
 
 fn row(entity: &Entity<PhoenixApp>, ix: usize, cx: &mut App) -> AnyElement {
