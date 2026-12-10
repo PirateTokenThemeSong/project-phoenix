@@ -303,6 +303,7 @@ struct Player {
     position: f64,
     image: Option<Arc<RenderImage>>,
     painted: Option<Instant>,
+    view: Option<gpui::EntityId>,
     shown_at: Option<Bounds<Pixels>>,
     hovered: bool,
     moved: Instant,
@@ -339,6 +340,7 @@ impl Player {
             position: 0.,
             image: None,
             painted: None,
+            view: None,
             shown_at: None,
             hovered: false,
             moved: Instant::now(),
@@ -797,7 +799,13 @@ fn tick(cx: &mut App) -> bool {
     let keys: Vec<SharedString> = store(cx).players.keys().cloned().collect();
     let mut busy = fullscreen.is_some();
     let mut dirty = false;
+    let mut views: Vec<Option<gpui::EntityId>> = Vec::new();
+    let mut view = None;
     for key in keys {
+        if std::mem::take(&mut dirty) && !views.contains(&view) {
+            views.push(view);
+        }
+        view = store(cx).players.get(&key).and_then(|p| p.view);
         let offscreen = store(cx).players.get(&key).is_some_and(|p| p.state == State::Playing && p.painted.is_none_or(|t| now.duration_since(t) > OFFSCREEN));
         if offscreen && fullscreen.as_ref() != Some(&key) {
             set_state(cx, &key, State::Paused, false);
@@ -889,13 +897,18 @@ fn tick(cx: &mut App) -> bool {
             set_state(cx, &key, State::Ended, false);
         }
     }
+    if dirty && !views.contains(&view) {
+        views.push(view);
+    }
     evict(cx, now);
     let st = store(cx);
     if !busy {
         st.ticking = false;
     }
-    if dirty {
+    if views.contains(&None) {
         cx.refresh_windows();
+    } else {
+        views.into_iter().flatten().for_each(|v| cx.notify(v));
     }
     busy
 }
@@ -1696,6 +1709,7 @@ fn tracker(key: SharedString, src: SharedString, looped: bool, plays: Option<boo
             }
             let Some(p) = st.players.get_mut(&key) else { return };
             p.painted = Some(Instant::now());
+            p.view = Some(window.current_view());
             p.want_max = want;
             if !fullscreen {
                 p.measured = Some(f32::from(b.size.width) / f32::from(z(1.)).max(0.01));
