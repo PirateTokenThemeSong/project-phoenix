@@ -174,8 +174,13 @@ impl PhoenixApp {
             Some(c) => c.parent,
             None => self.messages.iter().find(|(_, e)| e.index_of(thread).is_some()).map(|(ch, _)| *ch),
         };
-        let Some(entry) = parent.and_then(|p| self.messages.get_mut(&p)) else { return };
-        let Some(starter) = entry.msgs.iter_mut().find(|s| s.thread.as_ref().is_some_and(|t| t.id == thread)) else { return };
+        let in_forum = self.parity.forums.values().any(|v| v.posts.iter().chain(v.archived.iter()).any(|p| p.thread == thread));
+        let starter_at = parent
+            .and_then(|p| self.messages.get(&p))
+            .and_then(|e| e.msgs.iter().position(|s| s.thread.as_ref().is_some_and(|t| t.id == thread)));
+        if starter_at.is_none() && !in_forum {
+            return;
+        }
         let fresh = COUNTED.with_borrow_mut(|seen| {
             if seen.contains(&m.id) {
                 return false;
@@ -189,6 +194,17 @@ impl PhoenixApp {
         if !fresh {
             return;
         }
+        if in_forum {
+            for v in self.parity.forums.values_mut() {
+                for p in v.posts.iter_mut().chain(v.archived.iter_mut()).filter(|p| p.thread == thread) {
+                    p.message_count += 1;
+                    p.last_message = Some(m.id);
+                }
+            }
+            cx.notify();
+        }
+        let (Some(p), Some(ix)) = (parent, starter_at) else { return };
+        let Some(starter) = self.messages.get_mut(&p).and_then(|e| e.msgs.get_mut(ix)) else { return };
         if let Some(t) = starter.thread.as_mut() {
             t.message_count += 1;
         }
