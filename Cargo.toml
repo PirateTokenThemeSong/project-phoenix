@@ -39,8 +39,8 @@ opt-level = 2
 debug = false
 
 [patch.crates-io]
-gpui-pre = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "953e255d5bbe29e542af06abe2ac75b4e3db1f37" }
-gpui-pre-wgpu = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "953e255d5bbe29e542af06abe2ac75b4e3db1f37" }
-gpui-base = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "953e255d5bbe29e542af06abe2ac75b4e3db1f37" }
-gpui-pre-linux = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "953e255d5bbe29e542af06abe2ac75b4e3db1f37" }
-gpui-pre-windows = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "953e255d5bbe29e542af06abe2ac75b4e3db1f37" }
+gpui-pre = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "21ce356636a5e29b102cb5b339743e37ee1cb127" }
+gpui-pre-wgpu = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "21ce356636a5e29b102cb5b339743e37ee1cb127" }
+gpui-base = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "21ce356636a5e29b102cb5b339743e37ee1cb127" }
+gpui-pre-linux = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "21ce356636a5e29b102cb5b339743e37ee1cb127" }
+gpui-pre-windows = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "21ce356636a5e29b102cb5b339743e37ee1cb127" }
