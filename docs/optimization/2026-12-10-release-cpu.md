@@ -80,6 +80,22 @@ lavapipe: scenes `general`, `voice-elsewhere`, `status`, `appearance`,
 `account`, `switcher`, `post` and `gs-role-members` are identical to the
 pixel (2560x1600 each).
 
+## Release numbers: not taken
+
+The `bench` builds of the base and of this series were queued behind other
+`phoenix-bench-build` jobs from 18:24. With a load average of 22 to 29 on 8
+cores the job ahead of them was still linking at 00:16 (3 min 42 s of CPU in
+4 h 46 for its main `rustc`), so both were cancelled. The release run of
+`gateway_replay` and the start-up A/B (`PHX_TIMINGS`, process CPU, number of
+`Cache_Data` opens, five alternated runs) are still to do with
+`PHX_BENCH_EXAMPLES=gateway_replay phoenix-bench-build <rev>`.
+
+Start-up of the integration binary with this series (dev, demo account,
+offscreen, three runs under that load): first frame at 1.9 to 3.5 s. The two
+window creations dominate: `backend_created` to `splash_opened` 0.7 to 0.9 s
+and `main_window_start` to `app_view_built` 0.25 to 0.65 s, of which
+`PhoenixApp::new` is 16 to 125 ms. Both are GPUI / wgpu work under lavapipe.
+
 ## Start-up: Discord cache scans
 
 Every asset lookup in the local Discord cache (icons, art, lottie icons,
