@@ -800,6 +800,32 @@ impl ListState {
         None
     }
 
+    /// Visits the items of `range` in order with their measured height, or `None` when the
+    /// item is not measured, in one pass over the item tree. Stops when `f` returns false.
+    pub fn visit_item_heights(
+        &self,
+        range: Range<usize>,
+        mut f: impl FnMut(usize, Option<Pixels>) -> bool,
+    ) {
+        let state = &*self.0.borrow();
+        let mut cursor = state.items.cursor::<Count>(());
+        cursor.seek(&Count(range.start), Bias::Right);
+        while let Some(item) = cursor.item() {
+            let ix = cursor.start().0;
+            if ix >= range.end {
+                break;
+            }
+            let height = match item {
+                ListItem::Measured { size, .. } => Some(size.height),
+                ListItem::Unmeasured { .. } => None,
+            };
+            if !f(ix, height) {
+                break;
+            }
+            cursor.next();
+        }
+    }
+
     /// Call this method when the user starts dragging the scrollbar.
     ///
     /// This will prevent the height reported to the scrollbar from changing during the drag
