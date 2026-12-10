@@ -102,6 +102,7 @@ fn context<H: CallMenusHost>(app: &H, channel: Id) -> MoreCtx {
         can_invite: guild.is_some() && (has_perm(perms, 1) || has_perm(perms, 1 << 3)),
         stream_selected: stream_selected(app, channel),
         remote: false,
+        self_streaming: flags(app.me().id).stream,
     }
 }
 
@@ -137,6 +138,13 @@ fn more_items<H: CallMenusHost>(app: &H, channel: Id, cx: &mut Context<H>) -> Ve
                     let on = !self_video_hidden();
                     MenuItem::check(t!("call.show_my_camera"), on, move |_, _, cx: &mut App| {
                         set_self_video_hidden(on);
+                        refresh(&e, cx);
+                    })
+                }
+                M::ShowMyStream => {
+                    let on = !self_stream_hidden();
+                    MenuItem::check(t!("call.show_my_stream"), on, move |_, _, cx: &mut App| {
+                        set_self_stream_hidden(on);
                         refresh(&e, cx);
                     })
                 }
@@ -275,6 +283,8 @@ mod tests {
         assert_eq!(more_layout(stage), vec![M::ShowMyCamera, M::ChatToasts, M::Separator, M::VoiceSettings]);
         let dm = MoreCtx { private: true, ..Default::default() };
         assert_eq!(more_layout(dm), vec![M::GridView, M::ShowMyCamera, M::ShowNoVideo, M::Separator, M::VoiceSettings, M::Region]);
+        let live = MoreCtx { self_streaming: true, ..dm };
+        assert_eq!(more_layout(live)[..3], [M::GridView, M::ShowMyCamera, M::ShowMyStream]);
     }
 
     #[test]

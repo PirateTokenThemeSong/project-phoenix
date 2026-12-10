@@ -17,6 +17,7 @@ thread_local! {
     pub static NO_VIDEO_HIDDEN: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
     pub static TOASTS_OFF: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
     pub static SELF_VIDEO_HIDDEN: Cell<bool> = const { Cell::new(false) };
+    pub static SELF_STREAM_HIDDEN: Cell<bool> = const { Cell::new(false) };
     pub static REGIONS: RefCell<Option<Vec<(gpui::SharedString, gpui::SharedString)>>> = const { RefCell::new(None) };
     pub static REGIONS_LOADING: Cell<bool> = const { Cell::new(false) };
 }
@@ -93,11 +94,20 @@ pub fn set_self_video_hidden(hidden: bool) {
     SELF_VIDEO_HIDDEN.with(|c| c.set(hidden));
 }
 
+pub fn self_stream_hidden() -> bool {
+    SELF_STREAM_HIDDEN.with(Cell::get)
+}
+
+pub fn set_self_stream_hidden(hidden: bool) {
+    SELF_STREAM_HIDDEN.with(|c| c.set(hidden));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MoreEntry {
     InviteFriends,
     GridView,
     ShowMyCamera,
+    ShowMyStream,
     ShowNoVideo,
     ChatToasts,
     VoiceSettings,
@@ -114,6 +124,7 @@ pub struct MoreCtx {
     pub can_invite: bool,
     pub stream_selected: bool,
     pub remote: bool,
+    pub self_streaming: bool,
 }
 
 pub fn more_layout(c: MoreCtx) -> Vec<MoreEntry> {
@@ -125,6 +136,9 @@ pub fn more_layout(c: MoreCtx) -> Vec<MoreEntry> {
         view.push(M::GridView);
     }
     view.push(M::ShowMyCamera);
+    if c.self_streaming {
+        view.push(M::ShowMyStream);
+    }
     if !c.stage {
         view.push(M::ShowNoVideo);
     }
