@@ -31,6 +31,8 @@ const NAMES: [&str; 2] = ["READY", "READY_SUPPLEMENTAL"];
 const RESUME_WINDOW: Duration = Duration::from_secs(150);
 const JOURNAL_CAP: u64 = 48 * 1024 * 1024;
 const COMPACT_AT: usize = 8192;
+const COALESCE: Duration = Duration::from_secs(1);
+const JOURNAL_BUFFER: usize = 64 * 1024;
 
 pub fn dir() -> Option<PathBuf> {
     Some(phoenix_base::paths::cache_dir()?.join("session"))
@@ -108,7 +110,7 @@ impl Files {
     fn handle(&mut self, r: Rec) {
         match r.name.as_str() {
             "READY" => {
-                self.journal = open_private(&self.jp, false).ok().map(BufWriter::new);
+                self.journal = open_private(&self.jp, false).ok().map(|f| BufWriter::with_capacity(JOURNAL_BUFFER, f));
                 self.size = 0;
                 if let Some(p) = file("READY") {
                     write_atomic(&p, r.raw.as_str().as_bytes());
@@ -122,7 +124,7 @@ impl Files {
             "TYPING_START" => {}
             _ => {
                 if self.journal.is_none() && self.size == 0 && exists() {
-                    self.journal = open_private(&self.jp, true).ok().map(BufWriter::new);
+                    self.journal = open_private(&self.jp, true).ok().map(|f| BufWriter::with_capacity(JOURNAL_BUFFER, f));
                     self.size = fs::metadata(&self.jp).map_or(0, |m| m.len());
                 }
                 if let Some(w) = self.journal.as_mut() {
@@ -141,7 +143,12 @@ impl Files {
     }
 }
 
-fn writer(rx: mpsc::Receiver<Rec>) {
+enum Msg {
+    Rec(Rec),
+    Flush(mpsc::Sender<()>),
+}
+
+fn writer(rx: mpsc::Receiver<Msg>) {
     let Some(d) = dir() else { return };
     let mut db = fs::DirBuilder::new();
     db.recursive(true);
@@ -153,31 +160,69 @@ fn writer(rx: mpsc::Receiver<Rec>) {
     let Some(jp) = journal_path() else { return };
     let mut files = Files { jp, journal: None, size: 0 };
     while let Ok(first) = rx.recv() {
+        let mut acks = Vec::new();
         let mut next = Some(first);
-        while let Some(r) = next {
-            files.handle(r);
+        let mut waited = false;
+        loop {
+            while let Some(m) = next.take() {
+                match m {
+                    Msg::Rec(r) => files.handle(r),
+                    Msg::Flush(ack) => acks.push(ack),
+                }
+                next = rx.try_recv().ok();
+            }
+            if waited || !acks.is_empty() {
+                break;
+            }
+            std::thread::park_timeout(COALESCE);
+            waited = true;
             next = rx.try_recv().ok();
         }
         if let Some(w) = files.journal.as_mut() {
             let _ = w.flush();
         }
+        for ack in acks {
+            let _ = ack.send(());
+        }
     }
 }
 
-pub fn hook() -> RawDispatchHook {
-    static TX: OnceLock<Mutex<mpsc::Sender<Rec>>> = OnceLock::new();
-    let tx = TX.get_or_init(|| {
+struct Writer {
+    tx: Mutex<mpsc::Sender<Msg>>,
+    thread: Option<std::thread::Thread>,
+}
+
+static WRITER: OnceLock<Writer> = OnceLock::new();
+
+fn writer_handle() -> &'static Writer {
+    WRITER.get_or_init(|| {
         let (tx, rx) = mpsc::channel();
-        let _ = std::thread::Builder::new().name("phoenix-snapshot".into()).spawn(move || writer(rx));
-        Mutex::new(tx)
-    });
+        let thread = std::thread::Builder::new().name("phoenix-snapshot".into()).spawn(move || writer(rx)).ok().map(|h| h.thread().clone());
+        Writer { tx: Mutex::new(tx), thread }
+    })
+}
+
+pub fn hook() -> RawDispatchHook {
+    let w = writer_handle();
     Arc::new(move |name: &str, raw: RawPayload, seq: Option<u64>| {
         if name == "TYPING_START" {
             return;
         }
         let rec = Rec { name: name.to_owned(), raw, seq };
-        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(rec);
+        let _ = w.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Rec(rec));
     })
+}
+
+pub fn flush() {
+    let Some(w) = WRITER.get() else { return };
+    let (ack, done) = mpsc::channel();
+    if w.tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Flush(ack)).is_err() {
+        return;
+    }
+    if let Some(t) = &w.thread {
+        t.unpark();
+    }
+    let _ = done.recv_timeout(Duration::from_millis(500));
 }
 
 pub fn exists() -> bool {

@@ -847,6 +847,7 @@ impl Backend for DiscordBackend {
         if let Some(s) = self.inner.session.lock().as_ref() {
             s.gateway.shutdown();
         }
+        snapshot::flush();
     }
 
     fn load_settings(&self) -> BoxFuture<phoenix_backend::types::synced::SyncedSettings> {
