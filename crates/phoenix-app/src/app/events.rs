@@ -51,6 +51,7 @@ impl PhoenixApp {
                 if user != self.me.id {
                     ev::typing_start(&mut self.composing, channel, user, nick, Instant::now());
                     self.update_typing_label();
+                    self.ensure_second_tick(cx);
                 }
             }
             AppEvent::PresenceUpdate { user, presence } => {

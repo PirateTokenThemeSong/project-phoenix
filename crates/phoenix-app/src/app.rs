@@ -32,6 +32,7 @@ mod resolver;
 mod frame;
 mod render;
 mod session;
+mod tick;
 mod shell;
 mod shell_host;
 

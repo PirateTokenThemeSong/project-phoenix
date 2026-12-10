@@ -85,16 +85,6 @@ pub(super) fn wire(
     })
     .detach();
 
-    cx.spawn(async move |this, cx| {
-        loop {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
-            if this.update(cx, |this, cx| { this.expire_typing(cx); crate::ui::modals::burst_upsell::release_art(); crate::ui::burst::tick(cx); if crate::voice::start_time::ticking() { cx.notify(); } }).is_err() {
-                break;
-            }
-        }
-    })
-    .detach();
-
     if !crate::paths::is_sandboxed() {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;

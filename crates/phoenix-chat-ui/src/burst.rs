@@ -615,6 +615,10 @@ pub fn seen(key: &Key, token: &str, emoji_id: Option<Id>, accent: (u8, u8, u8), 
     });
 }
 
+pub fn any_replaying() -> bool {
+    phoenix_media::emoji::animate_emoji() && SEEN.with(|s| s.borrow().values().any(|e| !e.done))
+}
+
 pub fn tick<T: 'static>(cx: &mut Context<T>) {
     let probed = GEN.with(|g| g.get());
     let now = Instant::now();
