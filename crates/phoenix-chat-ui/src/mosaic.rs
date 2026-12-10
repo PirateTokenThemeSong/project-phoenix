@@ -38,10 +38,11 @@ fn radius(outer: bool) -> gpui::Pixels {
 
 fn request_size(a: &Attachment, (bw, bh): (f32, f32)) -> (u32, u32) {
     if a.width == 0 || a.height == 0 {
-        return ((bw * 2.).ceil() as u32, (bh * 2.).ceil() as u32);
+        let k = media::device_scale();
+        return ((bw * k).ceil() as u32, (bh * k).ceil() as u32);
     }
     let (w, h) = (a.width as f32, a.height as f32);
-    let s = ((bw / w).max(bh / h) * 2.).min(1.);
+    let s = ((bw / w).max(bh / h) * media::device_scale()).min(1.);
     (((w * s).round() as u32).max(1), ((h * s).round() as u32).max(1))
 }
 

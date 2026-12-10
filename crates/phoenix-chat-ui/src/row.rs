@@ -367,7 +367,7 @@ pub fn media_image_with(
     still: bool,
 ) -> gpui::Stateful<gpui::Img> {
     let animated = phoenix_media::is_animated(url) || phoenix_media::is_animated(&filename) || phoenix_media::is_animated(&original);
-    let (width, height) = ((w * 2.) as u32, (h * 2.) as u32);
+    let (width, height) = (phoenix_media::device_px(w), phoenix_media::device_px(h));
     let (src, fallbacks) = if animated {
         let mut sources = phoenix_media::gif_image_sources(url, &original, width, height, !still).into_iter();
         (sources.next().expect("GIF preview source"), sources.collect())

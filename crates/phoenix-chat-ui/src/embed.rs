@@ -416,7 +416,7 @@ pub fn embed_for_msg<H: ChatHost>(app: &H, entity: &Entity<H>, e: &Embed, sel: O
             && video_player::supported()
             && let Some(v) = e.video.as_ref().filter(|v| v.url.starts_with("https://"))
         {
-            let poster = media::video_poster(&m.url, (size.0 * 2.) as u32, (size.1 * 2.) as u32);
+            let poster = media::video_poster(&m.url, media::device_px(size.0), media::device_px(size.1));
             let plays = media::gif_plays(&original);
             return div()
                 .mt(z(4.))
@@ -446,7 +446,7 @@ pub fn embed_for_msg<H: ChatHost>(app: &H, entity: &Entity<H>, e: &Embed, sel: O
             let still = media_image_with(&m.url, original.clone(), "".into(), (m.width, m.height), size, !media::gif_plays(&original));
             return div().mt(z(4.)).node_opt("embed", embed_id).child(with_gif_favorite::<H>(fav, fav_salt, size.0, media::gif_hover(original, still), cx)).into_any_element();
         };
-        let still = media::video_poster(&m.url, (size.0 * 2.) as u32, (size.1 * 2.) as u32);
+        let still = media::video_poster(&m.url, media::device_px(size.0), media::device_px(size.1));
         let key = original.clone();
         let hovered = media::gif_hover(key, media_image(&src, original, "".into(), (m.width, m.height), size).with_loading(move || {
                 let mut im = img(still.clone());
@@ -704,7 +704,7 @@ pub fn embed_for_msg<H: ChatHost>(app: &H, entity: &Entity<H>, e: &Embed, sel: O
                             }
                             let original = m.url.clone();
                             if let Some(v) = direct_video(e) {
-                                let poster = media::video_poster(&m.url, (size.0 * 2.) as u32, (size.1 * 2.) as u32);
+                                let poster = media::video_poster(&m.url, media::device_px(size.0), media::device_px(size.1));
                                 return d.child(embed_player(&v, poster, size, cx));
                             }
                             let video = (e.kind.as_deref() == Some("video")).then(|| e.url.clone().unwrap_or_else(|| m.url.clone()));
@@ -714,7 +714,7 @@ pub fn embed_for_msg<H: ChatHost>(app: &H, entity: &Entity<H>, e: &Embed, sel: O
                                 .map(|u| SharedString::from(phoenix_media::ytdlp::key(u)));
                             if let Some(key) = stream.clone().filter(|k| video_player::has_player(cx, k)) {
                                 let page = video.clone().unwrap_or_default();
-                                let poster = media::resized(&m.url, (size.0 * 2.) as u32, (size.1 * 2.) as u32);
+                                let poster = media::resized(&m.url, media::device_px(size.0), media::device_px(size.1));
                                 return d.child(
                                     div()
                                         .mt(z(8.))
@@ -754,7 +754,7 @@ pub fn embed_for_msg<H: ChatHost>(app: &H, entity: &Entity<H>, e: &Embed, sel: O
                         .when_some(direct_video(e).filter(|_| e.image.is_none() && e.thumbnail.is_none()), |d, v| {
                             let (mw, mh) = embed_rules::media_max(e);
                             let size = media::fit(v.width, v.height, mw, mh);
-                            d.child(embed_player(&v, media::video_poster(&v.url, (size.0 * 2.) as u32, (size.1 * 2.) as u32), size, cx))
+                            d.child(embed_player(&v, media::video_poster(&v.url, media::device_px(size.0), media::device_px(size.1)), size, cx))
                         })
                         .when(gallery.len() >= 2 && !has_thumb, |d| {
                             let refs: Vec<&phoenix_model::Attachment> = gallery.iter().collect();

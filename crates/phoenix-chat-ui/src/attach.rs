@@ -183,7 +183,7 @@ pub fn video_group(url: &str) -> SharedString {
 }
 
 pub fn video_card<H: ChatHost>(a: &Attachment, (w, h): (f32, f32), cx: &App) -> AnyElement {
-    let poster = media::video_poster(&a.url, (w * 2.) as u32, (h * 2.) as u32);
+    let poster = media::video_poster(&a.url, media::device_px(w), media::device_px(h));
     let original = if a.original.is_empty() { a.url.clone() } else { a.original.clone() };
     let group = video_group(&a.url);
     if video_player::supported() && loadable(&original) {

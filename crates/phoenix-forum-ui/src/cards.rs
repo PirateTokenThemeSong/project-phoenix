@@ -239,7 +239,7 @@ pub fn grid_card<H: ForumHost>(app: &H, p: &ForumPost, tags: &[ForumTag], now: i
     let (mw, mh) = grid_media_size(width, if media { SIXTEEN_BY_NINE } else { THREE_BY_TWO });
     let images: Vec<SharedString> = media_atts
         .iter()
-        .map(|a| if a.kind == AttachmentKind::Video { phoenix_media::video_poster(&a.url, (mw * 2.) as u32, (mh * 2.) as u32) } else { a.url.clone() })
+        .map(|a| if a.kind == AttachmentKind::Video { phoenix_media::video_poster(&a.url, phoenix_media::device_px(mw), phoenix_media::device_px(mh)) } else { a.url.clone() })
         .collect();
     let badges = MediaBadges { video: media_atts.iter().any(|a| a.kind == AttachmentKind::Video), gif: media_atts.iter().any(|a| is_gif(a)) };
     let media_total = first.map_or(0, |m| m.attachments.iter().filter(|a| matches!(a.kind, AttachmentKind::Image | AttachmentKind::Video)).count());
