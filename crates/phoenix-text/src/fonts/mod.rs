@@ -285,7 +285,7 @@ pub struct Decoded {
     pub key: String,
     pub css: String,
     pub family: String,
-    pub ttf: Vec<u8>,
+    pub ttf: std::borrow::Cow<'static, [u8]>,
 }
 
 fn load_decoded(dir: &Path) -> Vec<Decoded> {
@@ -297,7 +297,16 @@ fn load_decoded(dir: &Path) -> Vec<Decoded> {
         }
         let Some(key) = p.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else { continue };
         let Some(css) = key.rsplit_once('-').map(|(f, _)| f.replace('_', " ")) else { continue };
-        let Ok(ttf) = std::fs::read(&p) else { continue };
+        if INSTALLED.read().contains(&key) {
+            continue;
+        }
+        let ttf = match phoenix_base::memory::map_file(&p) {
+            Some(m) => std::borrow::Cow::Borrowed(m),
+            None => match std::fs::read(&p) {
+                Ok(b) => std::borrow::Cow::Owned(b),
+                Err(_) => continue,
+            },
+        };
         let Some(family) = ttf_family(&ttf) else { continue };
         out.push(Decoded { key, css, family, ttf });
     }
@@ -312,7 +321,10 @@ fn extract_and_decode() -> Vec<Decoded> {
             continue;
         }
         if let Some(ttf) = std::fs::read(&p).ok().and_then(|b| to_ttf(&b)) {
-            let _ = std::fs::write(&ttf_path, ttf);
+            let tmp = ttf_path.with_extension("ttf.part");
+            if std::fs::write(&tmp, ttf).is_err() || std::fs::rename(&tmp, &ttf_path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
         }
     }
     load_decoded(&dir)
@@ -339,7 +351,7 @@ fn install(fonts: Vec<Decoded>, cx: &mut gpui::App) -> bool {
     for f in fonts {
         map.entry(f.css).or_insert_with(|| gpui::SharedString::from(f.family));
         keys.push(f.key);
-        blobs.push(std::borrow::Cow::Owned(f.ttf));
+        blobs.push(f.ttf);
     }
     if cx.text_system().add_fonts(blobs).is_err() {
         return false;
@@ -791,7 +803,7 @@ mod tests {
         let web = std::fs::read(dir.join("fallback/Noto_Sans-400.ttf")).ok().and_then(|b| fallback::rename(&b, "Phx Noto Sans Web"));
         let platform = gpui_platform::current_platform(true).text_system();
         let ts = std::sync::Arc::new(gpui::TextSystem::new(platform));
-        let mut blobs: Vec<std::borrow::Cow<'static, [u8]>> = client.iter().map(|f| std::borrow::Cow::Owned(f.ttf.clone())).collect();
+        let mut blobs: Vec<std::borrow::Cow<'static, [u8]>> = client.iter().map(|f| f.ttf.clone()).collect();
         blobs.extend(web.clone().map(std::borrow::Cow::Owned));
         ts.add_fonts(blobs).expect("fonts");
         let wts = gpui::WindowTextSystem::new(ts.clone());
