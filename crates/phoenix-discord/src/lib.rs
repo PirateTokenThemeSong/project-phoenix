@@ -1411,6 +1411,13 @@ impl Backend for DiscordBackend {
         })
     }
 
+    fn set_message_flags(&self, channel: Id, msg: Id, flags: u64) -> BoxFuture<Message> {
+        self.with_session(move |_, s| async move {
+            let m = s.rest.patch_message_flags(sf(channel), sf(msg), flags).await.map_err(api_err)?;
+            Ok(convert::message(&m))
+        })
+    }
+
     fn delete_message(&self, channel: Id, msg: Id) -> BoxFuture<()> {
         self.with_session(move |_, s| async move { s.rest.delete_message(sf(channel), sf(msg)).await.map_err(api_err) })
     }

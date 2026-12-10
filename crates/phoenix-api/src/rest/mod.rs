@@ -920,6 +920,10 @@ impl RestClient {
         .await
     }
 
+    pub async fn patch_message_flags(&self, channel: ChannelId, message: MessageId, flags: u64) -> Result<Message> {
+        self.call(Method::PATCH, &format!("/channels/{channel}/messages/{message}"), Body::Json(json!({ "flags": flags }))).await
+    }
+
     pub async fn delete_message(&self, channel: ChannelId, message: MessageId) -> Result<()> {
         self.call_empty(Method::DELETE, &format!("/channels/{channel}/messages/{message}"), Body::None)
             .await

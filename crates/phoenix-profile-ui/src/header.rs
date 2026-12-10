@@ -135,6 +135,53 @@ pub fn avatar_block<H: HeaderHost>(i: &Info, size: f32, ring: f32, ring_color: u
         .child(inner)
 }
 
+fn copy_username(i: &Info) -> impl IntoElement {
+    let name = i.username.clone();
+    let uid = i.user.as_deref().map_or(0, |u| u.id.0);
+    div()
+        .id(("profile-username-copy", uid))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .text_color(c(tok(idx::TEXT_STRONG)))
+        .tooltip(phoenix_ui_kit::tooltip::tip(phoenix_i18n::t!("profile.copy_username")))
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(name.to_string()));
+            phoenix_ui_kit::a11y::announce(phoenix_i18n::t!("settings.footer.debug_copied"), false);
+        })
+        .node("text", || "profile-username".into())
+        .child(i.username.clone())
+}
+
+pub fn full_size_avatar(url: &str) -> String {
+    match url.find("size=") {
+        Some(at) => {
+            let end = url[at..].find('&').map_or(url.len(), |e| at + e);
+            format!("{}size=4096{}", &url[..at], &url[end..])
+        }
+        None if url.contains('?') => format!("{url}&size=4096"),
+        None => format!("{url}?size=4096"),
+    }
+}
+
+pub fn view_avatar(i: &Info) -> Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static> {
+    let url = i.user.as_deref().and_then(|u| match &u.avatar {
+        ImageRef::Url(url) => Some(url.clone()),
+        ImageRef::Default(_) => None,
+    })?;
+    let name = i.display.clone();
+    Some(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+        cx.stop_propagation();
+        let full = SharedString::from(full_size_avatar(&url));
+        let filename = full.rsplit('/').next().and_then(|f| f.split('?').next()).map_or_else(|| name.clone(), |f| SharedString::from(f.to_string()));
+        phoenix_media::open_viewer(
+            phoenix_media::ViewerImage { url: full.clone(), original: full, filename, width: 1024, height: 1024, author: None, video: None },
+            cx,
+        );
+    })
+}
+
 pub fn name_block<H: HeaderHost>(i: &Info, big: bool, trailing: Option<AnyElement>) -> Div {
     name_block_with::<H>(i, big, trailing, false)
 }
@@ -183,7 +230,7 @@ pub fn name_block_clickable<H: HeaderHost>(i: &Info, big: bool, trailing: Option
                 .gap_y(z(if big { 4. } else { 2. }))
                 .text_size(z(14.))
                 .line_height(z(18.))
-                .child(div().flex().items_center().text_color(c(tok(idx::TEXT_STRONG))).node("text", || "profile-username".into()).child(i.username.clone()))
+                .child(copy_username(i))
                 .when_some(pronouns, |d, p| {
                     d.child(div().size(z(4.)).mx(z(1.)).rounded_full().bg(c(tok(idx::TEXT_DEFAULT))))
                         .child(div().mr(z(2.)).text_ellipsis().text_color(c(tok(idx::TEXT_DEFAULT))).node("text", || "profile-pronouns".into()).child(p))

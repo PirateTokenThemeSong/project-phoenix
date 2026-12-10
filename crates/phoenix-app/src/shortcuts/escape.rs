@@ -32,7 +32,7 @@ impl EscapeHost for PhoenixApp {
             Step::Fullscreen => ui::chat::video_player::exit_fullscreen(window, cx),
             Step::Viewer => crate::media::close_viewer(cx),
             Step::VoiceMessage => ui::chat::voice_message::close_modal(cx),
-            Step::ConfirmPrompt => app.chat.confirm_delete.take().is_some() || app.chat.confirm_pin.take().is_some(),
+            Step::ConfirmPrompt => app.chat.confirm_delete.take().is_some() || app.chat.confirm_pin.take().is_some() || app.chat.confirm_suppress.take().is_some(),
             Step::ServerDelete => ui::server_pages::with(|s| matches!(s.modal, Some((_, "delete")))) && ui::server_pages::escape(),
             Step::ServerModal => ui::server_pages::with(|s| s.modal.is_some()) && ui::server_pages::escape(),
             Step::UnsavedGuard => crate::actions::with_modal(|m| m.is_some()) && ui::unsaved::block(),

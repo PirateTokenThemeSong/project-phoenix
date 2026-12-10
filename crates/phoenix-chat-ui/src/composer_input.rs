@@ -142,7 +142,29 @@ pub fn input<H: AppHost>(i: Input<H>, cx: &mut Context<H>) -> gpui::Div {
         .text_color(c(Palette::TEXT_NORMAL))
         .node("textbox", || "composer-input".into())
         .child(
-            div().mx(z(-4.)).key_context("Composer").child(
+            div()
+                .mx(z(-4.))
+                .key_context("Composer")
+                .capture_any_mouse_down(|_, _, _| crate::format_bar::arm(false))
+                .capture_any_mouse_up(|ev, w, _| {
+                    if ev.button == gpui::MouseButton::Left {
+                        crate::format_bar::arm(true);
+                        w.refresh();
+                    }
+                })
+                .capture_key_down(|_, w, _| {
+                    if crate::format_bar::armed() {
+                        crate::format_bar::arm(false);
+                        w.refresh();
+                    }
+                })
+                .on_mouse_down_out(|_, w, _| {
+                    if crate::format_bar::armed() {
+                        crate::format_bar::arm(false);
+                        w.refresh();
+                    }
+                })
+                .child(
                 gpui_component::input::Textarea::new(&area)
                     .aria_label(label.clone())
                     .token(crate::rich_input::render_token)

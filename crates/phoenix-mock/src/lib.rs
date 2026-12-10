@@ -1878,6 +1878,23 @@ impl Backend for MockBackend {
         })
     }
 
+    fn set_message_flags(&self, channel: Id, id: Id, flags: u64) -> BoxFuture<Message> {
+        let inner = self.inner.clone();
+        Box::pin(async move {
+            let mut i = inner.lock().map_err(|_| BackendError("poisoned".into()))?;
+            let m = i
+                .history
+                .get_mut(&channel)
+                .and_then(|h| h.iter_mut().find(|m| m.id == id))
+                .ok_or_else(|| BackendError("Unknown Message".into()))?;
+            m.flags = flags;
+            if flags & SUPPRESS_EMBEDS != 0 {
+                m.embeds.clear();
+            }
+            Ok(m.clone())
+        })
+    }
+
     fn trigger_typing(&self, _channel: Id) -> BoxFuture<()> {
         Box::pin(async { Ok(()) })
     }

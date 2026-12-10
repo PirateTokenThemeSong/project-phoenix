@@ -177,7 +177,7 @@ impl AutomationHost for PhoenixApp {
             "guild": guild.map(|g| json!({ "id": g.id.0.to_string(), "name": g.name.to_string() })),
             "channel": channel.map(|c| json!({ "id": c.id.0.to_string(), "name": c.name.to_string() })),
             "messages": a.message_count(),
-            "modal": crate::actions::with_modal(|m| m.is_some()) || a.chat.confirm_delete.is_some() || a.chat.confirm_pin.is_some(),
+            "modal": crate::actions::with_modal(|m| m.is_some()) || a.chat.confirm_delete.is_some() || a.chat.confirm_pin.is_some() || a.chat.confirm_suppress.is_some(),
             "menus": {
                 "message": a.chat.menu.is_some(),
                 "nav": crate::ui::nav_menus::is_open(),

@@ -27,6 +27,7 @@ pub mod emoji_popout;
 pub mod embed_rules;
 pub mod favorites;
 pub mod files;
+pub mod format_bar;
 pub mod forward;
 pub mod game_mention;
 pub mod invite_cards;

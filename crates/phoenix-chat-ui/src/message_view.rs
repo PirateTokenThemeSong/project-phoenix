@@ -28,6 +28,7 @@ pub enum BlockedRow {
 }
 
 pub trait ChatViewHost: ChatHeaderHost + ComponentsHost + InviteHost + AppHost<Chat = ChatState> {
+    fn mv_suppress_embeds(&mut self, channel: Id, id: Id, shift: bool, cx: &mut Context<Self>);
     fn mv_messages(&self, ch: Id) -> Option<&ChannelMessages>;
     fn mv_blocked_row(&self, entity: &Entity<Self>, entry: &ChannelMessages, i: usize) -> BlockedRow;
     fn mv_wave_block(&self, entity: &Entity<Self>, ch: Id, entry: &ChannelMessages) -> Option<AnyElement>;
@@ -252,9 +253,14 @@ pub fn message<H: ChatViewHost>(
     if !msg.embeds.is_empty() {
         phoenix_base::prefs::set_harm_context(app.mv_harm_context(msg));
     }
+    let can_suppress = msg.type_id == 0 || msg.type_id == 19;
+    let can_suppress = can_suppress
+        && msg.send_state == phoenix_model::SendState::Sent
+        && (msg.author == app.me().id || app.has_permission(app.channel(msg.channel).and_then(|c| c.guild), phoenix_backend::perms::MANAGE_MESSAGES));
     for (ei, e) in msg.embeds.iter().filter(show_embed).enumerate() {
         let spoiler = spoilered.then(|| SharedString::from(format!("embed-{}-{ei}", id.0)));
-        content = content.child(crate::embed::embed_for_msg(app, entity, e, Some((id.0, selection::EMBED_BASE + ei * selection::EMBED_STRIDE)), spoiler, cx));
+        let el = crate::embed::embed_for_msg(app, entity, e, Some((id.0, selection::EMBED_BASE + ei * selection::EMBED_STRIDE)), spoiler, cx);
+        content = content.child(if can_suppress { suppress_wrap(entity, msg.channel, id, ei, el) } else { el });
     }
     let has_accessories = !msg.attachments.is_empty() || msg.embeds.iter().any(|e| show_embed(&e));
     let mut content = if has_accessories { before_accessories.push(content) } else { before_accessories };
@@ -744,4 +750,39 @@ pub fn harm_context<H: AppHost + phoenix_home_ui::slices::UiSlices>(app: &H, msg
     } else {
         C::NonFriendDm
     }
+}
+
+fn suppress_wrap<H: ChatViewHost>(entity: &Entity<H>, channel: Id, id: Id, index: usize, el: AnyElement) -> AnyElement {
+    let group = SharedString::from(format!("embed-suppress-{}-{index}", id.0));
+    let e = entity.clone();
+    div()
+        .relative()
+        .self_start()
+        .max_w_full()
+        .group(group.clone())
+        .child(el)
+        .child(
+            div()
+                .id(("embed-suppress", id.0 as usize * 64 + index))
+                .absolute()
+                .top(z(4.))
+                .right(z(-28.))
+                .size(z(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(z(4.))
+                .cursor_pointer()
+                .invisible()
+                .group_hover(group, |s| s.visible())
+                .hover(|s| s.bg(c(Palette::SURFACE_HIGHER)))
+                .tooltip(phoenix_ui_kit::tooltip::tip(t!("msg.suppress_button")))
+                .on_click(move |ev: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    let shift = ev.modifiers().shift;
+                    e.update(cx, |a, cx| a.mv_suppress_embeds(channel, id, shift, cx));
+                })
+                .child(gpui::svg().path(phoenix_theme::icons::path("close")).size(z(16.)).text_color(c(Palette::INTERACTIVE))),
+        )
+        .into_any_element()
 }

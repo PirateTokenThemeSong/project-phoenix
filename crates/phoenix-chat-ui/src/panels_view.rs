@@ -54,7 +54,24 @@ pub fn overlays<H: ChatPanelsHost>(app: &H, cx: &mut Context<H>) -> Vec<AnyEleme
     if let Some((ch, m)) = &app.chat().confirm_pin {
         out.push(pin_modal(app, *ch, m, cx));
     }
+    if app.chat().confirm_suppress.is_some() {
+        out.push(suppress_modal(cx));
+    }
     out
+}
+
+fn suppress_modal<H: ChatPanelsHost>(cx: &mut Context<H>) -> AnyElement {
+    let e = cx.entity();
+    let e2 = e.clone();
+    crate::confirm::suppress_embeds(
+        Rc::new(move |_, cx| e.update(cx, |a, cx| crate::actions::ChatActionsHost::confirm_suppress(a, cx))),
+        Rc::new(move |_, cx| {
+            e2.update(cx, |a, cx| {
+                crate::composer_view::ChatSlices::chat_mut(a).confirm_suppress = None;
+                cx.notify();
+            })
+        }),
+    )
 }
 
 fn message_card<H: ChatPanelsHost>(app: &H, m: &Message, cx: &mut Context<H>) -> Div {

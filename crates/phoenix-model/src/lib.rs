@@ -323,6 +323,8 @@ impl ThreadInfo {
     }
 }
 
+pub const SUPPRESS_EMBEDS: u64 = 1 << 2;
+
 #[derive(Clone, Debug, Default)]
 pub struct Message {
     pub id: Id,

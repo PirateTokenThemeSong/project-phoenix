@@ -145,6 +145,7 @@ pub trait ChatActionsHost: ChatStateHost {
         let Some(e) = self.chat().edit.as_ref() else { return };
         let (id, channel) = (e.id, e.channel);
         let text = crate::rich_input::peek_plain(e.input.read(cx).value().trim());
+        let text = if self.synced().flag("emoticons") { phoenix_text::emoticons::convert(&text) } else { text };
         let bare = self.find_msg(channel, id).is_none_or(|m| m.attachments.is_empty());
         if text.is_empty() && bare {
             self.chat_mut().edit = None;
@@ -239,6 +240,43 @@ pub trait ChatActionsHost: ChatStateHost {
             self.unpin_from_popout(channel, m.id, cx);
         } else {
             self.set_pinned_by_id(channel, m.id, true, cx);
+        }
+        cx.notify();
+    }
+
+    fn request_suppress_embeds(&mut self, channel: Id, id: Id, skip_confirm: bool, cx: &mut Context<Self>) {
+        if skip_confirm {
+            self.suppress_embeds(channel, id, cx);
+        } else {
+            self.chat_mut().confirm_suppress = Some((channel, id));
+        }
+        cx.notify();
+    }
+
+    fn suppress_embeds(&mut self, channel: Id, id: Id, cx: &mut Context<Self>) {
+        let Some(original) = self.find_msg(channel, id).cloned() else { return };
+        let flags = original.flags | phoenix_model::SUPPRESS_EMBEDS;
+        let mut m = original.clone();
+        m.flags = flags;
+        m.embeds.clear();
+        self.ca_replace_message(m, cx);
+        let fut = self.backend().set_message_flags(channel, id, flags);
+        cx.spawn(async move |this, cx| {
+            let res = fut.await;
+            let _ = this.update(cx, |this, cx| match res {
+                Ok(m) => this.ca_replace_message(m, cx),
+                Err(e) => {
+                    this.ca_replace_message(original, cx);
+                    this.chat_mut().error = Some(e.0.into());
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_suppress(&mut self, cx: &mut Context<Self>) {
+        if let Some((channel, id)) = self.chat_mut().confirm_suppress.take() {
+            self.suppress_embeds(channel, id, cx);
         }
         cx.notify();
     }
@@ -579,6 +617,7 @@ pub trait ChatActionsHost: ChatStateHost {
         }
         if let Some(at) = crate::scheduled::draft(ch).filter(|_| self.chat().uploads.is_empty()) {
             let text = crate::rich_input::take_plain(&text);
+            let text = if self.synced().flag("emoticons") { phoenix_text::emoticons::convert(&text) } else { text };
             self.composer().update(cx, |s, cx| s.set_value("", window, cx));
             let mut msg = phoenix_api::rest::CreateMessage::text(text);
             if let Some(r) = self.take_replying_to() {
@@ -592,6 +631,7 @@ pub trait ChatActionsHost: ChatStateHost {
         }
         crate::composer::note_sent(ch);
         let text = crate::rich_input::take_plain(&text);
+        let text = if self.synced().flag("emoticons") { phoenix_text::emoticons::convert(&text) } else { text };
         self.composer().update(cx, |s, cx| s.set_value("", window, cx));
         let reply = self.take_replying_to().map(|r| (r, self.chat().reply_mention));
         self.chat_mut().reply_mention = true;

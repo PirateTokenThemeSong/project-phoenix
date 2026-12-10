@@ -110,6 +110,10 @@ impl PhoenixApp {
             self.confirm_pin(cx);
             return true;
         }
+        if self.chat.confirm_suppress.is_some() && ks.key == "enter" && !ks.modifiers.modified() {
+            ChatActionsHost::confirm_suppress(self, cx);
+            return true;
+        }
         let m = ks.modifiers;
         let in_composer = composer_focused(self, window, cx);
         let in_text = in_composer || text_field_focused(window);

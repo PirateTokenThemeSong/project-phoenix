@@ -343,7 +343,15 @@ fn modal_card_inner<H: ProfileViewHost>(app: &H, uid: Id, guild: Option<Id>, vp:
 
     let profile = card::modal_profile_shell(pw, theme, card_bg)
         .child(banner::<H>(&i, BANNER, 16.))
-        .child(card::modal_avatar_slot(avatar_block::<H>(&i, card::AV, card::RING, card_bg)))
+        .child(card::modal_avatar_slot(match crate::header::view_avatar(&i) {
+            Some(open) => div()
+                .id(("profile-modal-avatar", uid.0))
+                .cursor_pointer()
+                .tooltip(tip(t!("profile.view_avatar")))
+                .on_click(open)
+                .child(avatar_block::<H>(&i, card::AV, card::RING, card_bg)),
+            None => div().id(("profile-modal-avatar", uid.0)).child(avatar_block::<H>(&i, card::AV, card::RING, card_bg)),
+        }))
         .children(toolbar::status(app, uid, guild, Layout::Modal, theme.is_some(), i.custom.clone(), cx).map(card::modal_status_slot))
         .children(toolbar::toast(uid, BANNER))
         .child(card::modal_banner_spacer())

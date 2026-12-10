@@ -276,6 +276,9 @@ pub trait Backend: Send + Sync + 'static {
     fn patch_attachments(&self, _channel: Id, _id: Id, _attachments: Vec<AttachmentPatch>) -> BoxFuture<Message> {
         Box::pin(async { Err(BackendError("attachment edits are not supported by this backend".into())) })
     }
+    fn set_message_flags(&self, _channel: Id, _id: Id, _flags: u64) -> BoxFuture<Message> {
+        Box::pin(async { Err(BackendError("message flag edits are not supported by this backend".into())) })
+    }
     fn send_tts_message(&self, channel: Id, content: String) -> BoxFuture<Message> {
         let fut = self.send_message(channel, content, None);
         Box::pin(async move {

@@ -250,10 +250,12 @@ fn render_text_area<H: ComposerHost>(app: &H, window: &mut Window, cx: &mut Cont
     buttons.push(ci::apps_button(app_launcher::anchor_probe(), |a: &mut H, w, cx| app_launcher::toggle(a, w, cx), cx).into_any_element());
     let send = show_send_button.then(|| composer_bars::send_button(can_send, |a: &mut H, w, cx| a.submit_composer(w, cx), cx).node("button", || "composer-send".into()).into_any_element());
     let focused = phoenix_ui_kit::focus_ring::tab_focused(&gpui::Focusable::focus_handle(area.read(cx), cx), window);
+    let format_bar = crate::format_bar::render(&area, gpui::Focusable::focus_handle(area.read(cx), cx).is_focused(window), cx);
     let input = ci::input(
         Input { area, label, blocked, empty: placeholder_empty, on_context: H::cmp_open_textarea_menu, on_paste: |a: &mut H, item, cx| a.paste_clipboard(item, cx) },
         cx,
-    );
+    )
+    .children(format_bar);
     ci::frame(
         Frame {
             focused,

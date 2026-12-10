@@ -196,6 +196,9 @@ impl phoenix_chat_ui::header::ChatHeaderHost for PhoenixApp {
 }
 
 impl phoenix_chat_ui::message_view::ChatViewHost for PhoenixApp {
+    fn mv_suppress_embeds(&mut self, channel: Id, id: Id, shift: bool, cx: &mut Context<Self>) {
+        ChatActionsHost::request_suppress_embeds(self, channel, id, shift, cx)
+    }
     fn mv_messages(&self, ch: Id) -> Option<&crate::app::ChannelMessages> {
         self.messages.get(&ch)
     }

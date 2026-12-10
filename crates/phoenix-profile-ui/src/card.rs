@@ -174,7 +174,7 @@ pub fn modal_profile_shell(pw: f32, theme: Option<(u32, u32)>, card_bg: u32) -> 
         .shadow_md()
 }
 
-pub fn modal_avatar_slot(avatar: Div) -> Div {
+pub fn modal_avatar_slot(avatar: impl IntoElement) -> Div {
     div().absolute().left(z(CARD_PAD - RING)).top(z(BANNER - AV / 2. - RING)).child(avatar)
 }
 
