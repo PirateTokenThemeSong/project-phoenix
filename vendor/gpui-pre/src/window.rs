@@ -735,6 +735,25 @@ type FrameCallback = Box<dyn FnOnce(&mut Window, &mut App)>;
 pub(crate) type AnyMouseListener =
     Box<dyn FnMut(&dyn Any, DispatchPhase, &mut Window, &mut App) + 'static>;
 
+/// PHOENIX PATCH (hitbox mouse listeners): an element's mouse listener, already boxed when
+/// it was registered, stored with its hitbox instead of being boxed a second time in paint.
+pub(crate) type HitboxMouseListener =
+    Box<dyn Fn(&dyn Any, DispatchPhase, &Hitbox, &mut Window, &mut App) + 'static>;
+
+pub(crate) enum MouseListener {
+    Any(AnyMouseListener),
+    Hitbox(Hitbox, HitboxMouseListener),
+}
+
+impl MouseListener {
+    fn call(&mut self, event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App) {
+        match self {
+            MouseListener::Any(listener) => listener(event, phase, window, cx),
+            MouseListener::Hitbox(hitbox, listener) => listener(event, phase, hitbox, window, cx),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct CursorStyleRequest {
     pub(crate) hitbox_id: Option<HitboxId>,
@@ -1046,7 +1065,7 @@ pub(crate) struct Frame {
     accessed_element_states: Vec<(GlobalElementId, TypeId)>,
     // PHOENIX PATCH: image assets painted in this frame, replayed with cached views.
     pub(crate) used_image_assets: Vec<(TypeId, u64)>,
-    pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
+    pub(crate) mouse_listeners: Vec<Option<MouseListener>>,
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
@@ -6345,13 +6364,22 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        self.next_frame.mouse_listeners.push(Some(Box::new(
-            move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
-                if let Some(event) = event.downcast_ref() {
-                    listener(event, phase, window, cx)
-                }
-            },
-        )));
+        self.next_frame
+            .mouse_listeners
+            .push(Some(MouseListener::Any(Box::new(
+                move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
+                    if let Some(event) = event.downcast_ref() {
+                        listener(event, phase, window, cx)
+                    }
+                },
+            ))));
+    }
+
+    pub(crate) fn on_hitbox_mouse_event(&mut self, hitbox: Hitbox, listener: HitboxMouseListener) {
+        self.invalidator.debug_assert_paint();
+        self.next_frame
+            .mouse_listeners
+            .push(Some(MouseListener::Hitbox(hitbox, listener)));
     }
 
     /// Register a key event listener on this node for the next frame. The type of event
@@ -6867,7 +6895,7 @@ impl Window {
         // special purposes, such as detecting events outside of a given Bounds.
         for listener in &mut mouse_listeners {
             let listener = listener.as_mut().unwrap();
-            listener(event, DispatchPhase::Capture, self, cx);
+            listener.call(event, DispatchPhase::Capture, self, cx);
             if !cx.propagate_event {
                 break;
             }
@@ -6877,7 +6905,7 @@ impl Window {
         if cx.propagate_event {
             for listener in mouse_listeners.iter_mut().rev() {
                 let listener = listener.as_mut().unwrap();
-                listener(event, DispatchPhase::Bubble, self, cx);
+                listener.call(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     break;
                 }
