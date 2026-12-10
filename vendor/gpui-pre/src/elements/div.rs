@@ -61,7 +61,7 @@ pub struct GroupStyle {
 
     /// The specific style refinement that this group would apply
     /// to its children.
-    pub style: Box<StyleRefinement>,
+    pub style: PooledStyle,
 }
 
 /// An event for when a drag is moving over this element, with the given state type.
@@ -869,7 +869,7 @@ pub trait InteractiveElement: Sized {
             self.interactivity().hover_style.is_none(),
             "hover style already set"
         );
-        self.interactivity().hover_style = Some(Box::new(f(StyleRefinement::default())));
+        self.interactivity().hover_style = Some(f(StyleRefinement::default()).into());
         self
     }
 
@@ -881,7 +881,7 @@ pub trait InteractiveElement: Sized {
     ) -> Self {
         self.interactivity().group_hover_style = Some(GroupStyle {
             group: group_name.into(),
-            style: Box::new(f(StyleRefinement::default())),
+            style: f(StyleRefinement::default()).into(),
         });
         self
     }
@@ -1264,7 +1264,7 @@ pub trait InteractiveElement: Sized {
             TypeId::of::<S>(),
             GroupStyle {
                 group: group_name.into(),
-                style: Box::new(f(StyleRefinement::default())),
+                style: f(StyleRefinement::default()).into(),
             },
         ));
         self
@@ -1322,7 +1322,7 @@ pub trait InteractiveElement: Sized {
     where
         Self: Sized,
     {
-        self.interactivity().focus_style = Some(Box::new(f(StyleRefinement::default())));
+        self.interactivity().focus_style = Some(f(StyleRefinement::default()).into());
         self
     }
 
@@ -1332,7 +1332,7 @@ pub trait InteractiveElement: Sized {
     where
         Self: Sized,
     {
-        self.interactivity().in_focus_style = Some(Box::new(f(StyleRefinement::default())));
+        self.interactivity().in_focus_style = Some(f(StyleRefinement::default()).into());
         self
     }
 
@@ -1344,7 +1344,7 @@ pub trait InteractiveElement: Sized {
     where
         Self: Sized,
     {
-        self.interactivity().focus_visible_style = Some(Box::new(f(StyleRefinement::default())));
+        self.interactivity().focus_visible_style = Some(f(StyleRefinement::default()).into());
         self
     }
 }
@@ -1610,7 +1610,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     where
         Self: Sized,
     {
-        self.interactivity().active_style = Some(Box::new(f(StyleRefinement::default())));
+        self.interactivity().active_style = Some(f(StyleRefinement::default()).into());
         self
     }
 
@@ -1625,7 +1625,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     {
         self.interactivity().group_active_style = Some(GroupStyle {
             group: group_name.into(),
-            style: Box::new(f(StyleRefinement::default())),
+            style: f(StyleRefinement::default()).into(),
         });
         self
     }
@@ -2202,19 +2202,20 @@ pub(crate) struct AriaProperties {
     pub(crate) column_count: Option<usize>,
 }
 
-// PHOENIX PATCH (pooled base style): every element boxes its base style, and the whole
-// tree is rebuilt each frame. The boxes of dropped elements are reset and kept for the
-// next elements built on the same thread instead of going back to the allocator.
+// PHOENIX PATCH (pooled styles): every element boxes its base style (and its hover, focus
+// and active styles), and the whole tree is rebuilt each frame. The boxes of dropped
+// elements are reset and kept for the next elements built on the same thread instead of
+// going back to the allocator.
 const BASE_STYLE_POOL_CAP: usize = 4096;
 
 thread_local! {
     static BASE_STYLE_POOL: RefCell<Vec<Box<StyleRefinement>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The boxed base style of an element, taken from and given back to a per-thread pool.
-pub struct BaseStyle(mem::ManuallyDrop<Box<StyleRefinement>>);
+/// A boxed style of an element, taken from and given back to a per-thread pool.
+pub struct PooledStyle(mem::ManuallyDrop<Box<StyleRefinement>>);
 
-impl Default for BaseStyle {
+impl Default for PooledStyle {
     fn default() -> Self {
         let pooled = BASE_STYLE_POOL
             .try_with(|pool| pool.borrow_mut().pop())
@@ -2226,7 +2227,7 @@ impl Default for BaseStyle {
     }
 }
 
-impl From<StyleRefinement> for BaseStyle {
+impl From<StyleRefinement> for PooledStyle {
     fn from(style: StyleRefinement) -> Self {
         let mut base = Self::default();
         *base = style;
@@ -2234,13 +2235,13 @@ impl From<StyleRefinement> for BaseStyle {
     }
 }
 
-impl Clone for BaseStyle {
+impl Clone for PooledStyle {
     fn clone(&self) -> Self {
         Self::from((**self).clone())
     }
 }
 
-impl std::ops::Deref for BaseStyle {
+impl std::ops::Deref for PooledStyle {
     type Target = StyleRefinement;
 
     fn deref(&self) -> &StyleRefinement {
@@ -2248,13 +2249,13 @@ impl std::ops::Deref for BaseStyle {
     }
 }
 
-impl std::ops::DerefMut for BaseStyle {
+impl std::ops::DerefMut for PooledStyle {
     fn deref_mut(&mut self) -> &mut StyleRefinement {
         &mut self.0
     }
 }
 
-impl Drop for BaseStyle {
+impl Drop for PooledStyle {
     fn drop(&mut self) {
         // SAFETY: the box is taken once, here, and `self` is not used afterwards.
         let mut style = unsafe { mem::ManuallyDrop::take(&mut self.0) };
@@ -2292,13 +2293,13 @@ pub struct Interactivity {
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
-    pub base_style: BaseStyle,
-    pub(crate) focus_style: Option<Box<StyleRefinement>>,
-    pub(crate) in_focus_style: Option<Box<StyleRefinement>>,
-    pub(crate) focus_visible_style: Option<Box<StyleRefinement>>,
-    pub(crate) hover_style: Option<Box<StyleRefinement>>,
+    pub base_style: PooledStyle,
+    pub(crate) focus_style: Option<PooledStyle>,
+    pub(crate) in_focus_style: Option<PooledStyle>,
+    pub(crate) focus_visible_style: Option<PooledStyle>,
+    pub(crate) hover_style: Option<PooledStyle>,
     pub(crate) group_hover_style: Option<GroupStyle>,
-    pub(crate) active_style: Option<Box<StyleRefinement>>,
+    pub(crate) active_style: Option<PooledStyle>,
     pub(crate) group_active_style: Option<GroupStyle>,
     pub(crate) drag_over_styles: Vec<(
         TypeId,
