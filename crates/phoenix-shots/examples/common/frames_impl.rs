@@ -499,6 +499,7 @@ pub fn run() -> anyhow::Result<()> {
     p.frame();
     p.measure("scroll_chat_fast", 200, |p, i| p.cx.update(|cx| v.read(cx).lists.message_list.scroll_by(px(if i < 100 { -600. } else { 600. }))));
     p.measure("hover_messages", 200, |p, i| p.input(mouse(700., 120. + (i % 40) as f32 * 15.)));
+    p.measure_cached("hover_messages_cached", 200, |p, i| p.input(mouse(700., 120. + (i % 40) as f32 * 15.)));
     let guilds: Vec<_> = p.cx.update(|cx| v.read(cx).guilds.iter().map(|g| g.id).collect());
     if !guilds.is_empty() {
         p.measure("switch_guild", 40, |p, i| {
