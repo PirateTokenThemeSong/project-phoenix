@@ -119,9 +119,6 @@ pub fn run(cx: &mut HeadlessAppContext, win: AnyWindowHandle, v: &Entity<Phoenix
                 press(cx, win, v, *t, press_ms);
             }
             let s = switch(cx, win, v, *t);
-            if let Some((_, l)) = by.iter_mut().find(|(k, _)| *k == *kind) {
-                l.push(s);
-            }
             let settle = Instant::now();
             while settle.elapsed() < Duration::from_millis(400) {
                 std::thread::sleep(Duration::from_millis(16));
@@ -139,6 +136,9 @@ pub fn run(cx: &mut HeadlessAppContext, win: AnyWindowHandle, v: &Entity<Phoenix
             let n = phoenix_api::rest::requests_sent() - sent;
             rest += n;
             println!("switch {pass} {kind} first_frame_ms={:.1} to_messages_ms={:.1} frames={} rest={n}", s.first_us as f64 / 1000., s.total_us as f64 / 1000., s.frames);
+            if let Some((_, l)) = by.iter_mut().find(|(k, _)| *k == *kind) {
+                l.push(s);
+            }
         }
         for (kind, l) in &by {
             report(&format!("{pass}_{kind}_press{press_ms}"), l);
