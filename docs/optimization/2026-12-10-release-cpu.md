@@ -72,6 +72,14 @@ time zone.
 | `Share the notification settings behind an Arc ...` | `Backend::notify_prefs` returns an `Arc` instead of a deep copy |
 | `Split the replay's UI cost ...` | bench: handler column |
 
+## Pixels
+
+`views` built at 69b341216 (main just before this series) and 5ae747462
+(main with it), dark theme, `PHX_FIXED_NOW=1764590400`, under Xvfb with
+lavapipe: scenes `general`, `voice-elsewhere`, `status`, `appearance`,
+`account`, `switcher`, `post` and `gs-role-members` are identical to the
+pixel (2560x1600 each).
+
 ## Start-up: Discord cache scans
 
 Every asset lookup in the local Discord cache (icons, art, lottie icons,
