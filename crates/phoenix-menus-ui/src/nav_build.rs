@@ -24,6 +24,8 @@ pub trait NavBuildHost: NavMenusHost + MenusHost + UiSlices + FavoritesHost {
     fn under_lockdown(&self, guild: Id) -> bool;
     fn incident_perms(&self) -> u64;
     fn has_entrance_sound(&self, channel: Id) -> bool;
+    fn spoiler_revealed(&self, channel: Id) -> bool;
+    fn rehide_spoiler(&mut self, channel: Id, cx: &mut Context<Self>);
     fn guild_tag_chip(&self, guild: Id) -> Option<AnyElement>;
     fn server_settings_visible(&self, guild: Id, key: &str) -> bool;
     fn server_settings_section(&self, key: &str) -> usize;
@@ -299,6 +301,9 @@ fn channel_items<H: NavBuildHost>(app: &H, e: &Entity<H>, id: Id, dev: bool, ite
         items.push(act(e, t!(invite), move |a, _, cx| phoenix_host::SharedHost::open_invite_people(a, g, cx)));
         items.push(app.pin_item(e, id, false));
         items.push(copy(t!("menu.copy_link"), channel_link(g, id)));
+        if app.spoiler_revealed(id) {
+            items.push(act(e, t!("spoiler_gate.rehide"), move |a, _, cx| a.rehide_spoiler(id, cx)));
+        }
         if voice {
             items.push(MenuItem::Separator);
             items.push(act(e, t!("menu.open_voice_chat"), move |a, _, cx| a.open_channel_chat(id, cx)));

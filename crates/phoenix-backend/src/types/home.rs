@@ -50,6 +50,7 @@ pub struct ChannelExtra {
     pub connect_denied: bool,
     pub media: bool,
     pub only_system: bool,
+    pub spoiler: bool,
 }
 
 #[derive(Clone, Debug, Default)]

@@ -1356,17 +1356,18 @@ pub fn user_menu_items<H: VoicePanelHost>(
         }
         if tile {
             let entity = cx.entity();
-            items.push(MenuItem::action(
-                t!("voice.focus_participant"),
-                None,
-                move |_, _, cx| {
-                    entity.update(cx, |app, cx| {
-                        if app.voice_channel() == Some(channel) {
-                            app.focus_call_tile(channel, user, cx);
-                        }
-                    });
-                },
-            ));
+            let focused = matches!(crate::call::focus(), crate::call::Focus::Tile(u, false) if u == user);
+            let label = if focused { t!("voice.unfocus_participant") } else { t!("voice.focus_participant") };
+            items.push(MenuItem::action(label, None, move |_, _, cx| {
+                entity.update(cx, |app, cx| {
+                    if focused {
+                        crate::call::set_focus(crate::call::Focus::Grid);
+                        cx.notify();
+                    } else if app.voice_channel() == Some(channel) {
+                        app.focus_call_tile(channel, user, cx);
+                    }
+                });
+            }));
         }
     }
     items

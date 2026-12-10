@@ -26,6 +26,7 @@ pub trait JoinHost: ModalsHost {
     fn join_discovery_open() -> bool;
     fn join_guild_left(&mut self, guild: Id, cx: &mut Context<Self>);
     fn join_channel_nsfw(&self, channel: Id) -> bool;
+    fn join_channel_spoiler(&self, channel: Id) -> Option<(SharedString, Option<SharedString>)>;
     fn join_leave_nsfw(&mut self, cx: &mut Context<Self>);
     fn join_checkbox(on: bool) -> Div;
     fn join_splash_tint(url: &str, cx: &mut gpui::App) -> Option<[u8; 3]>;
@@ -40,6 +41,7 @@ struct JoinFlowState {
     lurking_pending: HashSet<Id>,
     nsfw_accepted_channels: HashSet<Id>,
     nsfw_accepted_guilds: HashSet<Id>,
+    spoiler_agreed: HashSet<Id>,
     verification_levels: HashMap<Id, u8>,
     active_screen: Option<ActiveScreen>,
     onboarding: HashMap<Id, OnboardingData>,
@@ -92,6 +94,21 @@ pub fn is_nsfw_accepted(channel: Id, guild: Option<Id>) -> bool {
         st.nsfw_accepted_channels.contains(&channel)
             || guild.is_some_and(|g| st.nsfw_accepted_guilds.contains(&g))
     })
+}
+
+pub fn spoiler_agreed(channel: Id) -> bool {
+    STATE.with(|s| s.borrow().spoiler_agreed.contains(&channel))
+}
+
+pub fn set_spoiler_agreed(channel: Id, on: bool) {
+    STATE.with(|s| {
+        let set = &mut s.borrow_mut().spoiler_agreed;
+        if on {
+            set.insert(channel);
+        } else {
+            set.remove(&channel);
+        }
+    });
 }
 
 pub fn accept_nsfw_channel(channel: Id) {
@@ -291,6 +308,23 @@ pub fn nsfw_gate<H: JoinHost>(app: &H, cx: &mut Context<H>) -> Option<AnyElement
             }))
             .on_continue(cx.listener(move |_, _, _, cx| {
                 accept_nsfw_channel(ch_id);
+                cx.notify();
+            }))
+            .into_any_element(),
+    )
+}
+
+pub fn spoiler_gate<H: JoinHost>(app: &H, cx: &mut Context<H>) -> Option<AnyElement> {
+    let ch_id = app.selected_channel()?;
+    if spoiler_agreed(ch_id) || (app.join_channel_nsfw(ch_id) && !is_nsfw_accepted(ch_id, app.selected_guild())) {
+        return None;
+    }
+    let (name, topic) = app.join_channel_spoiler(ch_id)?;
+    Some(
+        crate::gates::NsfwGate::spoiler(name, topic)
+            .on_nope(cx.listener(|a, _, _, cx| a.join_leave_nsfw(cx)))
+            .on_continue(cx.listener(move |_, _, _, cx| {
+                set_spoiler_agreed(ch_id, true);
                 cx.notify();
             }))
             .into_any_element(),

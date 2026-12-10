@@ -143,6 +143,10 @@ fn group_dm_extra() -> Option<(Id, phoenix_backend::types::home::ChannelExtra)> 
     ))
 }
 
+fn spoiler_extra() -> Option<(Id, phoenix_backend::types::home::ChannelExtra)> {
+    std::env::var_os("PHX_MOCK_SPOILER").map(|_| (Id(1010), phoenix_backend::types::home::ChannelExtra { spoiler: true, ..Default::default() }))
+}
+
 pub(crate) fn user(i: usize) -> User {
     let p = &NAMES[i % NAMES.len()];
     let (n, d) = (p.name, p.display);
@@ -1487,7 +1491,7 @@ impl Backend for MockBackend {
                     relationships: rels,
                     folders,
                     threads: thread.into_iter().collect(),
-                    extras: group_dm_extra().into_iter().collect(),
+                    extras: group_dm_extra().into_iter().chain(spoiler_extra()).collect(),
                     message_requests: if mock_requests() { vec![REQUEST_DM] } else { vec![] },
                     spam_requests: if mock_requests() { vec![SPAM_DM] } else { vec![] },
                 })

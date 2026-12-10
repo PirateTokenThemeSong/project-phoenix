@@ -253,6 +253,7 @@ pub fn is_everyone_denied(
 }
 
 const HAS_ONLY_SYSTEM_MESSAGES: u64 = 1 << 23;
+const SPOILER_CHANNEL: u64 = 1 << 21;
 
 fn extra(cache: &Cache, c: &api::Channel) -> ChannelExtra {
     let everyone_denied = |ch: &api::Channel| {
@@ -283,6 +284,7 @@ fn extra(cache: &Cache, c: &api::Channel) -> ChannelExtra {
         connect_denied: c.kind.is_voice() && !perms.is_empty() && !perms.contains(api::Permissions::CONNECT),
         media: c.kind == api::ChannelType::GuildMedia,
         only_system: c.flags & HAS_ONLY_SYSTEM_MESSAGES != 0,
+        spoiler: c.flags & SPOILER_CHANNEL != 0,
         nsfw: c.nsfw,
         locked: everyone_denied(c),
         group_icon: c

@@ -133,6 +133,7 @@ pub fn render(app: &PhoenixApp, window: &mut Window, cx: &mut Context<PhoenixApp
                         .children(crate::ui::join_flow::verification_banner(app, cx))
                         .children(phoenix_chat_ui::header::discovery_notice(app, cx))
                         .children(crate::ui::join_flow::nsfw_gate(app, cx))
+                        .children(crate::ui::join_flow::spoiler_gate(app, cx))
                         .child(
                             crate::ui::a11y::named(div().id("chat-messages"), gpui::Role::List, || crate::t!("a11y.messages_in", name = a11y_channel()))
                                 .flex_1()

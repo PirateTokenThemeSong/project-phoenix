@@ -46,6 +46,14 @@ impl JoinHost for PhoenixApp {
         self.nav.extras.get(&channel).is_some_and(|e| e.nsfw)
     }
 
+    fn join_channel_spoiler(&self, channel: Id) -> Option<(gpui::SharedString, Option<gpui::SharedString>)> {
+        self.nav.extras.get(&channel).filter(|e| e.spoiler)?;
+        let ch = self.channels.get(&channel);
+        let name = ch.map(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::t!("spoiler_gate.title"));
+        let topic = ch.and_then(|c| c.topic.clone()).filter(|t| !t.trim().is_empty());
+        Some((name, topic))
+    }
+
     fn join_leave_nsfw(&mut self, cx: &mut Context<Self>) {
         self.chat.create_thread = None;
         self.sel.channel = None;

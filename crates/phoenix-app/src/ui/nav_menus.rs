@@ -101,6 +101,15 @@ impl NavBuildHost for PhoenixApp {
         self.entrance_sound_for(channel).is_some()
     }
 
+    fn spoiler_revealed(&self, channel: Id) -> bool {
+        self.nav.extras.get(&channel).is_some_and(|e| e.spoiler) && crate::ui::join_flow::spoiler_agreed(channel)
+    }
+
+    fn rehide_spoiler(&mut self, channel: Id, cx: &mut Context<Self>) {
+        crate::ui::join_flow::set_spoiler_agreed(channel, false);
+        cx.notify();
+    }
+
     fn guild_tag_chip(&self, guild: Id) -> Option<AnyElement> {
         let (tag, badge) = crate::ui::modals::guild_tag::tag_of(self, guild)?;
         let chip = crate::ui::modals::guild_tag::chip(guild, &tag, badge.as_deref(), &crate::ui::modals::guild_tag::MENU_CHIP);
