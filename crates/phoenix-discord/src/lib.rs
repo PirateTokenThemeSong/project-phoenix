@@ -520,6 +520,10 @@ fn resync_events(cache: &phoenix_api::Cache, ev: &GatewayEvent) -> Option<Vec<Ga
     }
 }
 
+fn ui_only(ev: &GatewayEvent) -> bool {
+    matches!(ev, GatewayEvent::PresenceUpdate(_) | GatewayEvent::GuildMemberListUpdate(_) | GatewayEvent::TypingStart(_) | GatewayEvent::HeartbeatAck { .. })
+}
+
 async fn pump(inner: Arc<Inner>, s: Arc<Session>, mut rx: UnboundedReceiver<GatewayEvent>) {
     let mut derived = std::collections::VecDeque::new();
     loop {
@@ -541,7 +545,9 @@ async fn pump(inner: Arc<Inner>, s: Arc<Session>, mut rx: UnboundedReceiver<Gate
             derived.extend(evs);
             continue;
         }
-        s.cache.apply(&ev);
+        if !s.cache.apply(&ev) && !ui_only(&ev) {
+            phoenix_backend::live_revision::bump();
+        }
         msg_cache::on_gateway(&ev);
         if matches!(
             ev,

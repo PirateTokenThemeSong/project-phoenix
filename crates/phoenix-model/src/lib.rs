@@ -25,7 +25,7 @@ pub enum ImageRef {
     Url(SharedString),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct User {
     pub id: Id,
     pub name: SharedString,
@@ -428,7 +428,7 @@ pub struct Role {
     pub connection: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Member {
     pub user: Id,
     pub roles: Vec<Id>,

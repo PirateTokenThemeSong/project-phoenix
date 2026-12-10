@@ -3,6 +3,7 @@ pub mod file_types;
 pub mod gateway_parity;
 pub mod guard;
 pub mod hooks;
+pub use phoenix_api::live_revision;
 pub mod mobile_status;
 pub mod perms;
 pub mod role_gradient;

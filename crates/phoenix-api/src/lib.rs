@@ -3,6 +3,7 @@ pub mod captcha;
 pub mod cache;
 pub mod error;
 pub mod gateway;
+pub mod live_revision;
 pub mod models;
 pub mod net;
 pub mod offline;

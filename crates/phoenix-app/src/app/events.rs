@@ -1,8 +1,29 @@
 use super::*;
 use phoenix_backend::reducers::events as ev;
 
+thread_local! {
+    static NOTIFIED_AT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 impl PhoenixApp {
+    fn unchanged_by(&self, ev: &AppEvent) -> bool {
+        if NOTIFIED_AT.get() != Some(phoenix_backend::live_revision::get()) {
+            return false;
+        }
+        match ev {
+            AppEvent::Users(users) => users.iter().all(|u| self.users.get(&u.id) == Some(u)),
+            AppEvent::Nav(phoenix_backend::types::home::NavEvent::Activity { user, activity }) => self.nav.activities.get(user) == activity.as_ref(),
+            AppEvent::MemberListRows { guild, rows } => self.people.lists.get(guild) == Some(rows),
+            AppEvent::GuildMembers { guild, members } => self.members.get(guild) == Some(members),
+            _ => false,
+        }
+    }
+
     pub fn handle_event(&mut self, ev: AppEvent, cx: &mut Context<Self>) {
+        if self.unchanged_by(&ev) {
+            crate::sounds::watch::watch(self);
+            return;
+        }
         match ev {
             AppEvent::Ready => {
                 self.pull_server_collapse();
@@ -225,6 +246,7 @@ impl PhoenixApp {
             }
         }
         crate::sounds::watch::watch(self);
+        NOTIFIED_AT.set(Some(phoenix_backend::live_revision::get()));
         cx.notify();
     }
 }

@@ -73,6 +73,7 @@ impl Cache {
 
     fn bump(&self) {
         self.inner.version.fetch_add(1, Ordering::AcqRel);
+        crate::live_revision::bump();
     }
 
     pub fn current_user(&self) -> Option<Arc<User>> {
