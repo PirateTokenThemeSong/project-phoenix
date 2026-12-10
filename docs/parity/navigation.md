@@ -164,6 +164,7 @@ Source: `~/discord-phoenix-ref/current-client/css/`, using the default density (
 | thread row | f4b2 `typeThread.wrapper` | margin-start | `28px + --space-xs` = 36 | sidebar.rs `thread_row` | ✅ |
 | thread row | f4b2 `typeThread .link` | padding | 4px `--space-xs` | sidebar.rs `thread_row` | ✅ |
 | thread spine | 3cf8 `spine_reDhww` | offset / color | `--channels-spine-offset-left` 24 / `--spine-default` | sidebar.rs `thread_row` | ✅ |
+| thread rows, joined only (wt/parity-home-11) | `ActiveJoinedThreadsStore`: an active thread with a `joinTimestamp` goes to the joined list (channel list rows), the others to the unjoined list read by the « More Active Threads » popout | rule | READY, GUILD_CREATE, THREAD_CREATE/UPDATE and THREAD_MEMBER(S)_UPDATE route a thread to the rows only when the cache has its `member`, else to `other_threads` | phoenix-discord nav.rs `thread_event` | ✅ test `only_joined_threads_reach_the_channel_list` |
 | voice user | 880186 `content_YUoOxm` | radius / padding / gap | `--radius-sm` / 4px `--space-xs` / 8 | voice_panel.rs `voice_user_row` | ✅ |
 | voice user | 880186 `userSmall` / `avatarSmall` | height / avatar | 32 / 24 | voice_panel.rs `voice_user_row` | ✅ |
 | voice user | 880186 `username` / `usernameSpeaking` | color | `--channels-default` / `--interactive-text-active` | voice_panel.rs `voice_user_row` | ✅ |

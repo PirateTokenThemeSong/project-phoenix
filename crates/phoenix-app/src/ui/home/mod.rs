@@ -105,7 +105,11 @@ pub fn overlay(app: &mut PhoenixApp, window: &mut Window, cx: &mut Context<Phoen
 
 impl PhoenixApp {
     pub fn on_nav_event(&mut self, ev: NavEvent, _cx: &mut Context<Self>) {
-        let threads_changed = matches!(ev, NavEvent::Snapshot { .. } | NavEvent::ThreadUpsert(_) | NavEvent::ThreadDelete(_));
+        let threads_changed = match &ev {
+            NavEvent::Snapshot { .. } | NavEvent::ThreadUpsert(_) | NavEvent::ThreadDelete(_) => true,
+            NavEvent::ThreadActive(t) => self.sel.channel == Some(t.id),
+            _ => false,
+        };
         let extras = matches!(ev, NavEvent::Extras(_) | NavEvent::Snapshot { .. });
         self.nav.apply(ev);
         if threads_changed || extras {

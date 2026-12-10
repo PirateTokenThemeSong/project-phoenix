@@ -216,6 +216,15 @@ fn thread_member_muted(c: &api::Channel) -> bool {
     thread_member_mute(c).0
 }
 
+fn joined(cache: &Cache, c: &api::Channel) -> bool {
+    c.member.is_some() || cache.channel(c.id).is_some_and(|x| x.member.is_some())
+}
+
+fn thread_event(cache: &Cache, c: &api::Channel) -> Option<NavEvent> {
+    let t = thread(c)?;
+    Some(if joined(cache, c) { NavEvent::ThreadUpsert(t) } else { NavEvent::ThreadActive(t) })
+}
+
 fn thread(c: &api::Channel) -> Option<phoenix_model::Channel> {
     if !c.kind.is_thread() || c.thread_metadata.as_ref().is_some_and(|m| m.archived) {
         return None;
@@ -336,13 +345,18 @@ pub fn snapshot(cache: &Cache, ready: &Ready) -> Vec<AppEvent> {
         folders = folders_from_json(ready.user_settings.as_ref());
     }
     let mut threads = Vec::new();
+    let mut active = Vec::new();
     let mut extras = Vec::new();
     let mutes = convert::parse_mutes(ready.user_guild_settings.as_ref());
     for g in cache.guilds() {
         for c in cache.guild_channels(g.id) {
             if let Some(mut t) = thread(&c) {
-                t.muted |= mutes.channels.contains(&c.id.0);
-                threads.push(t);
+                if joined(cache, &c) {
+                    t.muted |= mutes.channels.contains(&c.id.0);
+                    threads.push(t);
+                } else {
+                    active.push(AppEvent::Nav(NavEvent::ThreadActive(t)));
+                }
             }
         }
         extras.extend(guild_extras(cache, g.id));
@@ -357,13 +371,15 @@ pub fn snapshot(cache: &Cache, ready: &Ready) -> Vec<AppEvent> {
         .filter(|g| g.kind == RelationshipType::IncomingRequest)
         .map(|g| (id(g.id), g.application_id.map_or(Id(0), id)))
         .collect();
-    vec![
+    let mut out = vec![
         AppEvent::Nav(NavEvent::Snapshot { relationships, folders, threads, extras, message_requests, spam_requests }),
         AppEvent::Nav(NavEvent::GameRequests(games)),
         AppEvent::Nav(NavEvent::Banners(banners)),
         AppEvent::Nav(NavEvent::SoundsSeen(sounds_seen(cache, &proto))),
         AppEvent::Nav(NavEvent::QuestOnboardingDismissed(quest_onboarding_dismissed(&proto))),
-    ]
+    ];
+    out.extend(active);
+    out
 }
 
 pub fn on_gateway(cache: &Cache, ev: &GatewayEvent) -> Vec<AppEvent> {
@@ -395,17 +411,17 @@ pub fn on_gateway(cache: &Cache, ev: &GatewayEvent) -> Vec<AppEvent> {
         }
         GatewayEvent::ThreadCreate(c) | GatewayEvent::ThreadUpdate(c) => {
             out.push(AppEvent::Nav(NavEvent::Extras(vec![(id(c.id), extra(cache, c))])));
-            out.push(AppEvent::Nav(match thread(c) {
-                Some(t) => NavEvent::ThreadUpsert(t),
-                None => NavEvent::ThreadDelete(id(c.id)),
-            }));
+            out.push(AppEvent::Nav(thread_event(cache, c).unwrap_or(NavEvent::ThreadDelete(id(c.id)))));
         }
         GatewayEvent::ThreadDelete(c) => out.push(AppEvent::Nav(NavEvent::ThreadDelete(id(c.id)))),
         GatewayEvent::Unknown { name, data } if name == "THREAD_MEMBER_UPDATE" || name == "THREAD_MEMBERS_UPDATE" => {
             if let Some(c) = data.get("id").and_then(snowflake).and_then(|t| cache.channel(api::Snowflake(t)))
-                && let Some(t) = thread(&c)
+                && let Some(ev) = thread_event(cache, &c)
             {
-                out.push(AppEvent::Nav(NavEvent::ThreadUpsert(t)));
+                if matches!(ev, NavEvent::ThreadActive(_)) {
+                    out.push(AppEvent::Nav(NavEvent::ThreadDelete(id(c.id))));
+                }
+                out.push(AppEvent::Nav(ev));
             }
         }
         GatewayEvent::Unknown { name, data } if name == "USER_SETTINGS_PROTO_UPDATE" => {
@@ -460,8 +476,8 @@ pub fn on_gateway(cache: &Cache, ev: &GatewayEvent) -> Vec<AppEvent> {
             out.push(AppEvent::Nav(NavEvent::Banners(vec![(id(g.id), g.properties.banner.clone())])));
             out.push(AppEvent::Nav(NavEvent::Extras(guild_extras(cache, g.id))));
             for c in cache.guild_channels(g.id) {
-                if let Some(t) = thread(&c) {
-                    out.push(AppEvent::Nav(NavEvent::ThreadUpsert(t)));
+                if let Some(ev) = thread_event(cache, &c) {
+                    out.push(AppEvent::Nav(ev));
                 }
             }
         }
@@ -1145,6 +1161,32 @@ mod tests {
         assert_eq!(ids, vec![Id(11)]);
         let other: Vec<Id> = out.iter().filter_map(|e| match e { AppEvent::Nav(NavEvent::ThreadActive(c)) => Some(c.id), _ => None }).collect();
         assert_eq!(other, vec![Id(10)]);
+    }
+
+    #[test]
+    fn only_joined_threads_reach_the_channel_list() {
+        let t = |i: u64, member: bool| {
+            let mut v = json!({"id": i.to_string(), "type": 11, "guild_id": "1", "parent_id": "2", "name": format!("t{i}"),
+                "thread_metadata": {"archived": false, "locked": false, "auto_archive_duration": 1440, "archive_timestamp": "2026-11-24T00:00:00+00:00"}});
+            if member {
+                v["member"] = json!({"id": i.to_string(), "user_id": "5", "flags": 1, "join_timestamp": "2026-11-24T00:00:00+00:00"});
+            }
+            serde_json::from_value::<api::Channel>(v).unwrap()
+        };
+        let cache = Cache::default();
+        let kind = |e: &[AppEvent]| -> Vec<&'static str> {
+            e.iter()
+                .filter_map(|e| match e {
+                    AppEvent::Nav(NavEvent::ThreadUpsert(_)) => Some("joined"),
+                    AppEvent::Nav(NavEvent::ThreadActive(_)) => Some("active"),
+                    AppEvent::Nav(NavEvent::ThreadDelete(_)) => Some("delete"),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(kind(&on_gateway(&cache, &GatewayEvent::ThreadCreate(Box::new(t(10, true))))), ["joined"]);
+        assert_eq!(kind(&on_gateway(&cache, &GatewayEvent::ThreadCreate(Box::new(t(11, false))))), ["active"]);
+        assert_eq!(kind(&on_gateway(&cache, &GatewayEvent::ThreadUpdate(Box::new(t(11, false))))), ["active"]);
     }
 
     #[test]
