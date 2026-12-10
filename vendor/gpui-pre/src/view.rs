@@ -581,7 +581,10 @@ fn prepaint_view(
                     return (None, element_state);
                 }
 
-                let refreshing = mem::replace(&mut window.refreshing, true);
+                // PHOENIX PATCH (nested cached views): a view rendered again no longer forces
+                // `refreshing` on its subtree, so a cached view nested inside it (the member
+                // list inside the chat pane) is replayed when it is clean, exactly like the
+                // cached views under the root, which is rendered again every frame.
                 let prepaint_start = window.prepaint_index();
                 let (element, accessed_entities) = cx.detect_accessed_entities(|cx| {
                     let mut element = render(window, cx);
@@ -599,7 +602,6 @@ fn prepaint_view(
                 });
 
                 let prepaint_end = window.prepaint_index();
-                window.refreshing = refreshing;
 
                 (
                     Some(element),
