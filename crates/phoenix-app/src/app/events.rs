@@ -19,6 +19,11 @@ impl PhoenixApp {
         }
     }
 
+    fn sidebar_may_show(&self, channel: Id) -> bool {
+        let shown = self.lists.sidebar_rows_guild;
+        self.side.favorites_view || shown != self.sel.guild || self.channels.get(&channel).is_none_or(|c| c.guild == shown)
+    }
+
     pub fn handle_event(&mut self, ev: AppEvent, cx: &mut Context<Self>) {
         if self.unchanged_by(&ev) {
             crate::sounds::watch::watch(self);
@@ -98,7 +103,9 @@ impl PhoenixApp {
             }
             AppEvent::ChannelUnread { channel, unread, mentions } => {
                 ev::channel_unread(&mut self.channels, channel, unread, mentions);
-                self.rebuild_sidebar();
+                if self.sidebar_may_show(channel) {
+                    self.rebuild_sidebar();
+                }
             }
             AppEvent::VoiceFlags { user, flags } => crate::ui::voice_panel::set_flags(user, flags),
             AppEvent::GuildVoiceReset(guild) => {
