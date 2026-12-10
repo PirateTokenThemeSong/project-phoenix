@@ -13,7 +13,7 @@ use crate::{
     theme::{Palette, c, m, z},
 };
 pub use phoenix_nav_ui::channel_list::*;
-pub use phoenix_nav_ui::sidebar_view::{panels, sync_prompt};
+pub use phoenix_nav_ui::sidebar_view::{panels, panels_body, panels_frame, sync_prompt};
 pub use phoenix_nav_ui::sidebar_list::{build_rows, refresh_rows, render, thread_unread, voice_sort_key, voice_user_name};
 
 pub use phoenix_nav_ui::channel_row_parts::{channel_row_parts, is_rules_channel};

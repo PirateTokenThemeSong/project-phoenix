@@ -399,12 +399,22 @@ pub fn panels_spacing() -> f32 {
     phoenix_theme::space::xs()
 }
 
+pub fn panels_frame<S: Styled>(s: S) -> S {
+    s.flex_none()
+        .w(z(m::SERVER_BAR_W + crate::sidebar_resize::width() - 1. + phoenix_ui_kit::viewport::hairline_css()))
+        .mt(z(-panels_spacing() - PANELS_OVERLAP))
+        .flex()
+        .flex_col()
+}
+
 pub fn panels<H: SidebarHost>(app: &H, cx: &mut Context<H>) -> impl IntoElement {
+    panels_frame(div()).child(panels_body(app, cx))
+}
+
+pub fn panels_body<H: SidebarHost>(app: &H, cx: &mut Context<H>) -> impl IntoElement {
     let spacing = panels_spacing();
     div()
-        .flex_none()
-        .w(z(m::SERVER_BAR_W + crate::sidebar_resize::width() - 1. + phoenix_ui_kit::viewport::hairline_css()))
-        .mt(z(-spacing - PANELS_OVERLAP))
+        .w_full()
         .relative()
         .child(div().absolute().top(z(10.)).bottom_0().left_0().w(z(m::server_bar_w())).bg(frame_bg(Palette::BG_TERTIARY)))
         .child(

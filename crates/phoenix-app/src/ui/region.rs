@@ -14,6 +14,7 @@ pub enum Kind {
     Members,
     Header,
     Composer,
+    Panels,
 }
 
 pub struct Region {
@@ -31,6 +32,7 @@ pub struct Regions {
     members: Entity<Region>,
     header: Entity<Region>,
     composer: Entity<Region>,
+    panels: Entity<Region>,
 }
 
 thread_local! {
@@ -57,6 +59,7 @@ impl Regions {
             members: region(&app, Kind::Members, cx),
             header: region(&app, Kind::Header, cx),
             composer: region(&app, Kind::Composer, cx),
+            panels: region(&app, Kind::Panels, cx),
         }
     }
 
@@ -91,6 +94,12 @@ impl Regions {
         let id = self.composer.entity_id();
         USED.with_borrow_mut(|u| u.push(id));
         self.composer.clone().cached_fit(fit_style(StyleRefinement::default())).into_any_element()
+    }
+
+    pub fn panels(&self) -> AnyElement {
+        let id = self.panels.entity_id();
+        USED.with_borrow_mut(|u| u.push(id));
+        self.panels.clone().cached_fit(crate::ui::sidebar::panels_frame(StyleRefinement::default())).into_any_element()
     }
 
     pub fn picker(&self) -> AnyElement {
@@ -164,11 +173,16 @@ impl Render for Region {
             Kind::Header => phoenix_chat_ui::header::header(app, cx, false).into_any_element(),
             Kind::Composer => fit_style(div()).child(crate::ui::chat::composer::render(app, window, cx)).into_any_element(),
             Kind::Picker => div().size_full().children(crate::ui::pickers::cached_picker(app, window, cx)).into_any_element(),
+            Kind::Panels => crate::ui::sidebar::panels_body(app, cx).into_any_element(),
         });
         let el = match kind {
             Kind::Composer => match crate::media::lru::chat() {
                 Some(cache) => fit_style(gpui::image_cache(cache)).child(el).into_any_element(),
                 None => el,
+            },
+            Kind::Panels => match crate::media::lru::chat() {
+                Some(cache) => crate::ui::sidebar::panels_frame(gpui::image_cache(cache)).child(el).into_any_element(),
+                None => crate::ui::sidebar::panels_frame(div()).child(el).into_any_element(),
             },
             _ => crate::media::lru::scope(el),
         };

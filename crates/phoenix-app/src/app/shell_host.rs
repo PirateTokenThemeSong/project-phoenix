@@ -23,6 +23,9 @@ impl ShellHost for PhoenixApp {
     }
 
     fn shell_panels(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        ui::sidebar::panels(self, cx).into_any_element()
+        match self.regions.as_ref() {
+            Some(r) => r.panels(),
+            None => ui::sidebar::panels(self, cx).into_any_element(),
+        }
     }
 }
