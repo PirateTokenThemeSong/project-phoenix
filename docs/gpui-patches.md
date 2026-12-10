@@ -978,3 +978,11 @@ These fixes are on the `gpui-bidi` branch of origin (`e4784c0a`, two commits on 
 
 Rev: `34fd37f5` on main (bidi fixes up to `e4784c0a` plus patch 29). A GPUI rev must be cut from a tree that already has every patch on main, otherwise pinning it drops the others: `4191653d` and `e4784c0a` each lacked the other side.
 Rev: `9ce2dc54` on main (the bidi caret fixes of `2830d711` plus patch 29; the first patch 29 rev `4191653d` on `gpui-lineheight` lacked them, and the merge kept `2830d711`, so patch 29 only reached the binaries with this pin). That pin was then lost when the wrapped row fix (`e4784c0a`) merged; both now ship from `34fd37f5` on main.
+
+## 30. Nested cached views, list heights in one pass, bounded glyph raster bounds (2026-12-10 night)
+
+- **Nested cached views (`src/view.rs`, `PHOENIX PATCH (nested cached views)`).** Upstream sets `window.refreshing` while a cached view renders again, so every cached view nested in it renders again too. The member list region sits inside the chat pane region, so each chat scroll frame rebuilt, laid out and painted the whole member list (as much CPU as the chat rows themselves in `frames`). `refreshing` is only read by cached views, and a nested view goes through the same `reuse_prepaint` / `reuse_paint` path as the regions under the root view, which renders every frame. A full `Window::refresh` still redraws everything, and a dirty nested view still renders.
+- **`ListState::visit_item_heights(range, f)` (`src/elements/list.rs`).** Visits the items of a range with their measured height (or `None`) in one cursor pass. The scrollbar estimate and the chat height cache called `bounds_for_item` once per item from the scroll top, each call seeking twice from the root of the tree: about 2 × 2 000 seeks per frame in a 2 000 message channel.
+- **Glyph raster bounds (`src/text_system.rs`).** `TextSystem::raster_bounds` kept every glyph, size and subpixel variant ever drawn. It now keeps two generations of at most 16 384 entries: a hit in the older one moves the entry back to the current one, and the older generation is dropped when the current one is full. The bounds are deterministic, so a miss only asks the platform again.
+
+Rev: the `gpui-perf-scroll` branch of origin, on top of `9e8c5e3c6` and the right-to-left run colours of `93cd401fa`.
