@@ -1032,6 +1032,38 @@ impl ElementIdStack {
     }
 }
 
+/// PHOENIX PATCH (shared global ids): the global ids built in the last two frames, by path
+/// hash. An element drawn again at the same path gets the same shared id instead of a new
+/// copy of its whole path on every frame.
+#[derive(Default)]
+pub(crate) struct GlobalIdCache {
+    current: FxHashMap<u64, GlobalElementId>,
+    previous: FxHashMap<u64, GlobalElementId>,
+}
+
+impl GlobalIdCache {
+    pub(crate) fn get(&mut self, stack: &ElementIdStack) -> GlobalElementId {
+        let hash = stack.hash();
+        if let Some(id) = self.current.get(&hash) {
+            if **id == *stack.ids {
+                return id.clone();
+            }
+            return stack.global_id();
+        }
+        let id = match self.previous.remove(&hash) {
+            Some(id) if *id == *stack.ids => id,
+            _ => stack.global_id(),
+        };
+        self.current.insert(hash, id.clone());
+        id
+    }
+
+    fn end_frame(&mut self) {
+        mem::swap(&mut self.current, &mut self.previous);
+        self.current.clear();
+    }
+}
+
 impl std::ops::Deref for ElementIdStack {
     type Target = [ElementId];
 
@@ -1269,6 +1301,7 @@ pub struct Window {
     layout_engine: Option<TaffyLayoutEngine>,
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: ElementIdStack,
+    pub(crate) global_ids: GlobalIdCache,
     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
@@ -2416,6 +2449,7 @@ impl Window {
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
             element_id_stack: ElementIdStack::default(),
+            global_ids: GlobalIdCache::default(),
             text_style_stack: Vec::new(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
@@ -3530,7 +3564,7 @@ impl Window {
         f: impl FnOnce(&GlobalElementId, &mut Self) -> R,
     ) -> R {
         self.with_id(element_id, |this| {
-            let global_id = this.element_id_stack.global_id();
+            let global_id = this.global_ids.get(&this.element_id_stack);
 
             f(&global_id, this)
         })
@@ -3848,6 +3882,7 @@ impl Window {
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);
+        self.global_ids.end_frame();
 
         if self.platform_window.prepare_frame() {
             self.refresh();
