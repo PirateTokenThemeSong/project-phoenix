@@ -147,21 +147,27 @@ pub fn measure_ahead<H: RowsHost>(entity: Entity<H>, render: RenderRow<H>) -> An
                 let msgs = app.history(channel).map_or(&[][..], |e| &e.msgs[..]);
                 keys.extend((0..count).map(|ix| if ix == 0 { Some(!channel.0) } else { msgs.get(ix - 1).map(|m| m.id.0) }));
             }
-            for (ix, key) in keys.iter().enumerate().skip(top.item_ix) {
-                if let Some(b) = list.bounds_for_item(ix) {
-                    remember(*key, width, generation, f32::from(b.size.height));
+            list.visit_item_heights(top.item_ix..count, |ix, h| {
+                if let Some(h) = h {
+                    remember(keys[ix], width, generation, f32::from(h));
                 }
-            }
+                true
+            });
             let pending = PENDING.take();
             let (seen_channel, seen_width, seen_count) = HINTED.get();
             let full = seen_channel != channel.0 || seen_width != width || (seen_count != count && pending.is_empty());
             if full || !pending.is_empty() || seen_count != count {
                 HINTED.set((channel.0, width, count));
                 let ranges: Vec<std::ops::Range<usize>> = if full { std::iter::once(0..count).collect() } else { pending };
+                let mut measured = vec![false; count];
+                list.visit_item_heights(top.item_ix..count, |ix, h| {
+                    measured[ix] = h.is_some();
+                    true
+                });
                 let mut hints = Vec::new();
                 for ix in ranges.into_iter().flatten().filter(|ix| *ix < count) {
                     if ix != top.item_ix
-                        && list.bounds_for_item(ix).is_none()
+                        && !measured[ix]
                         && let Some(h) = cached(keys[ix], width, generation)
                     {
                         hints.push((ix, h));
