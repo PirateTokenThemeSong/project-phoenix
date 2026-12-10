@@ -56,7 +56,8 @@ fn frame() -> u64 {
 }
 
 struct Entry {
-    item: ImageCacheItem,
+    item: Option<ImageCacheItem>,
+    still: Option<Arc<RenderImage>>,
     frame: u64,
     used: Instant,
     context: u64,
@@ -65,6 +66,7 @@ struct Entry {
 
 pub struct LruImageCache {
     items: HashMap<u64, Entry>,
+    retired: Vec<(Arc<RenderImage>, u64)>,
     loads: u64,
     budget: u64,
     recent_extra: u64,
@@ -85,6 +87,15 @@ struct Candidate {
     bytes: u64,
 }
 
+fn still_of(img: &RenderImage) -> Option<Arc<RenderImage>> {
+    if img.frame_count() < 2 {
+        return None;
+    }
+    let s = img.size(0);
+    let buf = image::RgbaImage::from_raw(u32::try_from(s.width.0).ok()?, u32::try_from(s.height.0).ok()?, img.as_bytes(0)?.to_vec())?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
 fn bytes_of(img: &RenderImage) -> u64 {
     (0..img.frame_count())
         .map(|i| {
@@ -98,12 +109,18 @@ impl LruImageCache {
     pub fn new(budget: u64, cx: &mut App) -> Entity<Self> {
         let budget = env_mb("PHX_IMAGE_BUDGET_MB", budget);
         let recent_extra = env_mb("PHX_IMAGE_RECENT_MB", RECENT_EXTRA_BYTES);
-        let e = cx.new(|_| Self { items: HashMap::new(), loads: 0, budget, recent_extra });
+        let e = cx.new(|_| Self { items: HashMap::new(), retired: Vec::new(), loads: 0, budget, recent_extra });
         cx.observe_release(&e, |c, cx| {
             for (_, e) in c.items.drain() {
-                if let Some(Ok(img)) = e.item.get() {
+                if let Some(Ok(img)) = e.item.as_ref().and_then(ImageCacheItem::get) {
                     cx.drop_image(img, None);
                 }
+                if let Some(img) = e.still {
+                    cx.drop_image(img, None);
+                }
+            }
+            for (img, _) in c.retired.drain(..) {
+                cx.drop_image(img, None);
             }
         })
         .detach();
@@ -121,31 +138,53 @@ impl LruImageCache {
     fn evict(&mut self, protected: u64, window: &mut Window, cx: &mut App) {
         let mut entries: Vec<Candidate> = Vec::with_capacity(self.items.len());
         let fresh = frame().saturating_sub(KEEP_FRAMES);
+        self.retired.retain(|(img, at)| {
+            let keep = *at >= fresh;
+            if !keep {
+                cx.drop_image(img.clone(), Some(window));
+            }
+            keep
+        });
         for (k, e) in &mut self.items {
+            let idle = !(*k == protected || e.frame >= fresh || e.used.elapsed() < KEEP_FOR);
+            if idle
+                && e.still.is_some()
+                && let Some(Ok(img)) = e.item.take().as_ref().and_then(ImageCacheItem::get)
+            {
+                cx.drop_image(img, Some(window));
+            } else if idle
+                && e.still.is_none()
+                && let Some(Ok(img)) = e.item.as_ref().and_then(ImageCacheItem::get)
+                && let Some(still) = still_of(&img)
+            {
+                cx.drop_image(img, Some(window));
+                e.item = None;
+                e.bytes = Some(bytes_of(&still));
+                e.still = Some(still);
+            }
             if e.bytes.is_none()
-                && let Some(Ok(img)) = e.item.get()
+                && let Some(Ok(img)) = e.item.as_ref().and_then(ImageCacheItem::get)
             {
                 e.bytes = Some(bytes_of(&img));
             }
             if let Some(bytes) = e.bytes {
-                let tier = if *k == protected || e.frame >= fresh || e.used.elapsed() < KEEP_FOR {
-                    Tier::Fresh
-                } else {
-                    recent_rank(e.context).map_or(Tier::Old, Tier::Recent)
-                };
+                let tier = if idle { recent_rank(e.context).map_or(Tier::Old, Tier::Recent) } else { Tier::Fresh };
                 entries.push(Candidate { tier, frame: e.frame, key: *k, bytes });
             }
         }
         let victims = select_evictions(&mut entries, self.budget, self.recent_extra);
         for k in victims {
-            if let Some(e) = self.items.remove(&k)
-                && let Some(Ok(img)) = e.item.get()
-            {
-                cx.drop_image(img, Some(window));
+            if let Some(e) = self.items.remove(&k) {
+                if let Some(Ok(img)) = e.item.as_ref().and_then(ImageCacheItem::get) {
+                    cx.drop_image(img, Some(window));
+                }
+                if let Some(img) = e.still {
+                    cx.drop_image(img, Some(window));
+                }
             }
         }
         if self.items.len() > MAX_FAILED_ITEMS {
-            self.items.retain(|k, e| *k == protected || e.frame >= fresh || !matches!(e.item.get(), Some(Err(_))));
+            self.items.retain(|k, e| *k == protected || e.frame >= fresh || e.still.is_some() || !matches!(e.item.as_ref().and_then(ImageCacheItem::get), Some(Err(_))));
         }
     }
 }
@@ -181,11 +220,21 @@ impl ImageCache for LruImageCache {
         let key = hash(resource);
         let inserted = !self.items.contains_key(&key);
         let context = CONTEXT.get();
-        let entry = self.items.entry(key).or_insert_with(|| Entry { item: ImageCacheItem::new(resource, cx), frame: now, used: Instant::now(), context, bytes: None });
+        let entry = self.items.entry(key).or_insert_with(|| Entry { item: None, still: None, frame: now, used: Instant::now(), context, bytes: None });
         entry.frame = now;
         entry.used = Instant::now();
         entry.context = context;
-        let out = entry.item.use_image(window);
+        let item = entry.item.get_or_insert_with(|| ImageCacheItem::new(resource, cx));
+        let out = match (item.use_image(window), entry.still.clone()) {
+            (out, None) => out,
+            (Some(Ok(full)), Some(still)) => {
+                entry.still = None;
+                entry.bytes = None;
+                self.retired.push((still, now));
+                Some(Ok(full))
+            }
+            (_, Some(still)) => Some(Ok(still)),
+        };
         if inserted || self.loads.is_multiple_of(SWEEP_EVERY) {
             self.evict(key, window, cx);
         }
@@ -266,6 +315,18 @@ mod tests {
         assert_eq!(select_evictions(&mut e, 100, 100), vec![2]);
         let mut e = vec![c(Tier::Recent(1), 1, 1, 60), c(Tier::Recent(2), 2, 3, 60), c(Tier::Recent(3), 3, 4, 60)];
         assert_eq!(select_evictions(&mut e, 50, 50), vec![1, 3]);
+    }
+
+    #[test]
+    fn a_still_keeps_only_the_first_frame_with_its_pixels() {
+        let frame = |v: u8| image::Frame::new(image::RgbaImage::from_pixel(3, 2, image::Rgba([v, v, v, 255])));
+        let anim = RenderImage::new(vec![frame(10), frame(20), frame(30)]);
+        let still = still_of(&anim).expect("still");
+        assert_eq!(still.frame_count(), 1);
+        assert_eq!(still.size(0), anim.size(0));
+        assert_eq!(still.as_bytes(0), anim.as_bytes(0));
+        assert_eq!(bytes_of(&still) * 3, bytes_of(&anim));
+        assert!(still_of(&still).is_none());
     }
 
     #[test]
