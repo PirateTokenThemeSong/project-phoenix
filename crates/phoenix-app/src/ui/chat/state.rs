@@ -412,6 +412,9 @@ impl ChatActionsHost for PhoenixApp {
     fn ca_send_held(&self, ch: Id) -> bool {
         super::composer::send_held(self, ch)
     }
+    fn ca_delete_now(&mut self, ch: Id, id: Id, cx: &mut Context<Self>) {
+        self.request_delete(ch, id, true, cx)
+    }
     fn ca_emphasize_cooldown() {
         super::composer::emphasize_cooldown();
     }

@@ -80,6 +80,7 @@ pub mod summaries;
 pub mod sticker_popout;
 pub mod system;
 pub mod system_view;
+pub mod text_commands;
 pub mod text_runs;
 pub mod thread_chip;
 pub mod thread_panel;
