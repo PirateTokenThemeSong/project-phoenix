@@ -9,6 +9,7 @@ pub enum Kind {
     Rail,
     Sidebar,
     Pane,
+    Messages,
     Picker,
     Members,
 }
@@ -23,6 +24,7 @@ pub struct Regions {
     rail: Entity<Region>,
     sidebar: Entity<Region>,
     pane: Entity<Region>,
+    messages: Entity<Region>,
     picker: Entity<Region>,
     members: Entity<Region>,
 }
@@ -46,6 +48,7 @@ impl Regions {
             rail: region(&app, Kind::Rail, cx),
             sidebar: region(&app, Kind::Sidebar, cx),
             pane: region(&app, Kind::Pane, cx),
+            messages: region(&app, Kind::Messages, cx),
             picker: region(&app, Kind::Picker, cx),
             members: region(&app, Kind::Members, cx),
         }
@@ -63,6 +66,10 @@ impl Regions {
 
     pub fn pane(&self) -> AnyElement {
         place(&self.pane, StyleRefinement::default().flex_1().min_w_0().h_full())
+    }
+
+    pub fn messages(&self) -> AnyElement {
+        place(&self.messages, StyleRefinement::default().size_full())
     }
 
     pub fn members(&self) -> AnyElement {
@@ -90,9 +97,12 @@ pub fn begin_frame() -> bool {
 }
 
 pub fn notify_pane(app: &Entity<PhoenixApp>, cx: &mut App) {
-    let pane = app.read(cx).regions.as_ref().map(|r| r.pane.clone());
-    match pane {
-        Some(pane) => pane.update(cx, |_, cx| cx.notify()),
+    let views = app.read(cx).regions.as_ref().map(|r| (r.pane.clone(), r.messages.clone()));
+    match views {
+        Some((pane, messages)) => {
+            messages.update(cx, |_, cx| cx.notify());
+            pane.update(cx, |_, cx| cx.notify());
+        }
         None => app.update(cx, |_, cx| cx.notify()),
     }
 }
@@ -127,6 +137,7 @@ impl Render for Region {
             Kind::Rail => crate::ui::server_bar::render(app, cx).into_any_element(),
             Kind::Sidebar => crate::ui::sidebar::render(app, cx),
             Kind::Pane => div().size_full().flex().child(crate::ui::home::main_pane(app, window, cx)).into_any_element(),
+            Kind::Messages => crate::ui::chat::message_list(app, cx),
             Kind::Members => crate::ui::members::render(app, cx).into_any_element(),
             Kind::Picker => div().size_full().children(crate::ui::pickers::cached_picker(app, window, cx)).into_any_element(),
         });

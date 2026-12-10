@@ -140,14 +140,10 @@ pub fn render(app: &PhoenixApp, window: &mut Window, cx: &mut Context<PhoenixApp
                                 .relative()
                                 .mb(z(-16.))
                                 .on_mouse_down(gpui::MouseButton::Left, selection::on_down)
-                                .child(rows::keep_anchor(entity.clone(), row))
-                                .child(rows::measure_ahead(entity.clone(), row))
-                                .child(
-                                    list(app.lists.message_list.clone(), move |ix, _w, cx| row(&entity, ix, cx))
-                                        .size_full()
-                                        .pr(z(16.))
-                                        .pb(z(16.)),
-                                )
+                                .map(|d| match app.regions.as_ref() {
+                                    Some(r) => d.child(r.messages()),
+                                    None => d.children(message_list_parts(entity.clone(), app.lists.message_list.clone())),
+                                })
                                 .child(rows::load_when_visible(cx.entity()))
                                 .child(selection::listener(app.lists.message_list.clone()))
                                 .children(scrollbar::auto_scrollbar(&app.lists.message_list, app.sel.channel.map_or(0, |c| c.0)))
@@ -214,6 +210,18 @@ pub fn render(app: &PhoenixApp, window: &mut Window, cx: &mut Context<PhoenixApp
     } else {
         main.into_any_element()
     }
+}
+
+fn message_list_parts(entity: Entity<PhoenixApp>, state: gpui::ListState) -> [AnyElement; 3] {
+    [
+        rows::keep_anchor(entity.clone(), row),
+        rows::measure_ahead(entity.clone(), row),
+        list(state, move |ix, _w, cx| row(&entity, ix, cx)).size_full().pr(z(16.)).pb(z(16.)).into_any_element(),
+    ]
+}
+
+pub(crate) fn message_list(app: &PhoenixApp, cx: &mut Context<PhoenixApp>) -> AnyElement {
+    div().size_full().children(message_list_parts(cx.entity(), app.lists.message_list.clone())).into_any_element()
 }
 
 fn row(entity: &Entity<PhoenixApp>, ix: usize, cx: &mut App) -> AnyElement {
