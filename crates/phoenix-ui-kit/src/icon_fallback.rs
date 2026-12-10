@@ -103,6 +103,7 @@ pub fn svg(path: &str) -> Option<&'static str> {
         "icons/mod/user-minus.svg" => s!(r#"<circle cx="10" cy="8" r="4"/><path d="M3 20a7 7 0 0 1 12-4.9M16 17h6"/>"#),
         "icons/mod/hammer.svg" => s!(r#"<path d="m14 4 6 6-3 3-6-6zM12.5 8.5 4 17l3 3 8.5-8.5"/>"#),
         "icons/mod/clock-warning.svg" => s!(r#"<path d="M20.5 11A8.5 8.5 0 1 0 12 20.5M12 7v5l3 2M19 15v3m0 3h0"/>"#),
+        "icons/menu/clock-x.svg" => s!(r#"<path d="M20.5 11A8.5 8.5 0 1 0 12 20.5M12 7v5l3 2"/><path d="m16 16 5 5m0-5-5 5"/>"#),
         "icons/mod/chat-warning.svg" => s!(r#"<path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.2-4.5A9 9 0 1 1 21 12zM12 7.5v5m0 3.5h0"/>"#),
         "icons/mod/robot.svg" => s!(r#"<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h0m6 0h0"/>"#),
         "icons/user.svg" => s!(r#"<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>"#),
