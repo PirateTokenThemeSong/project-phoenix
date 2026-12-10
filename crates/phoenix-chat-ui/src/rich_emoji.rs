@@ -314,6 +314,11 @@ pub fn link_icon(icon: &phoenix_text::markdown::LinkIcon, em: f32, fg: gpui::Hsl
         LinkIcon::Channel(name) => {
             div().flex_none().mr(z(4.)).child(gpui::svg().path(phoenix_theme::icons::path(name)).size(z(em)).text_color(fg)).into_any_element()
         }
+        LinkIcon::Attachment => div()
+            .flex_none()
+            .mr(z(2.))
+            .child(gpui::svg().path(phoenix_theme::icons::path("search/attachment")).size(z(em * 0.75)).text_color(fg))
+            .into_any_element(),
         LinkIcon::Chevron => div()
             .flex_none()
             .ml(z(4.))

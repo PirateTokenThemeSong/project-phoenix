@@ -57,6 +57,9 @@ pub struct Inline {
     pub channel_icons: Vec<(usize, &'static str)>,
 }
 
+pub const ATTACHMENT_ICON: &str = "attachment";
+pub const ATTACHMENT_SLOT: &str = "\u{2060}";
+
 pub const MENTION_ICONS: [&str; 14] = [
     "hash", "lock", "text-nsfw", "speaker", "voice-nsfw", "megaphone", "announcement-nsfw", "forum", "forum-nsfw", "image", "media-nsfw", "stage", "threads", "chat",
 ];
@@ -587,7 +590,8 @@ impl Ctx<'_> {
                 if let Some((len, name)) = attachment_link(url)
                     && let Some(target) = link::validate_url(&url[..len])
                 {
-                    self.push_full(name, style | Style::LINK, Some(target), None, spoiler);
+                    self.out.channel_icons.push((self.out.text.len(), ATTACHMENT_ICON));
+                    self.push_full(&format!("{ATTACHMENT_SLOT}{name}"), style | Style::LINK, Some(target), None, spoiler);
                     i += len;
                     plain_start = i;
                     continue;
@@ -1222,7 +1226,8 @@ mod tests {
         assert_eq!(attachment_link("https://cdn.discordapp.com/avatars/1/2/x.png"), None);
         assert_eq!(attachment_link("https://evil.com/attachments/1/2/x.png"), None);
         let i = inline("voir https://cdn.discordapp.com/attachments/1/2/notes.txt fin");
-        assert_eq!(i.text, "voir notes.txt fin");
+        assert_eq!(i.text, "voir \u{2060}notes.txt fin");
+        assert_eq!(i.channel_icons, vec![(5, ATTACHMENT_ICON)]);
         assert!(i.spans.iter().any(|s| s.link.as_deref() == Some("https://cdn.discordapp.com/attachments/1/2/notes.txt")));
     }
 

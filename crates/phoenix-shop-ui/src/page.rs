@@ -551,7 +551,7 @@ fn head_menu(which: HeadMenu, hidden: &[HeadTab], shops: &[GameShop], label: imp
                 });
                 match t {
                     HeadTab::GameShops => MenuItem::Submenu { label: label(t), items: game_items(), icon: None, subtext: None, danger: false, on_click: None },
-                    _ => MenuItem::Action { label: label(t), icon: None, subtext: None, danger: false, on_click },
+                    _ => MenuItem::Action { label: label(t), icon: None, subtext: None, danger: false, trailing: None, on_click },
                 }
             })
             .collect(),

@@ -137,6 +137,7 @@ pub const MAP: &[(&str, &[&str])] = &[
     ("menu/bookmark", &["BookmarkOutlineIcon"]),
     ("menu/speak", &["ChatSpeakIcon"]),
     ("menu/open-link", &["LinkExternalSmallIcon"]),
+    ("menu/browser", &["BrowserIcon"]),
     ("chat/upload", &["UploadIcon"]),
     ("attach/file-up", &["FileUpIcon"]),
     ("attach/thread-plus", &["ThreadPlusIcon"]),

@@ -582,7 +582,7 @@ fn more_menu() -> Option<AnyElement> {
                 MORE_OPEN.with(|m| m.set(None));
                 w.refresh();
             });
-            MenuItem::Action { label, icon: on.then_some(SharedString::new_static("circle-check")), subtext: None, danger: false, on_click }
+            MenuItem::Action { label, icon: on.then_some(SharedString::new_static("circle-check")), subtext: None, danger: false, trailing: None, on_click }
         })
         .collect();
     let dismiss: Dismiss = std::rc::Rc::new(|w: &mut Window, _: &mut gpui::App| {

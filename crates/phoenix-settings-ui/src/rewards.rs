@@ -175,7 +175,7 @@ fn request(key: Key, cx: &mut App) {
 }
 
 fn background(url: &'static str) -> impl IntoElement {
-    let bg = rgb(c(tok(idx::BACKGROUND_BASE_LOWEST)));
+    let bg = rgb(c(card_tok(idx::BACKGROUND_BASE_LOWEST)));
     let sigma = f32::from(z(BLUR));
     let img = STATE.with(|s| s.borrow().baked.as_ref().filter(|(k, _)| k.url == url && k.bg == bg).map(|(_, i)| i.clone()));
     div()
@@ -204,6 +204,10 @@ fn background(url: &'static str) -> impl IntoElement {
             .absolute()
             .inset_0(),
         )
+}
+
+fn card_tok(i: usize) -> u32 {
+    if phoenix_theme::active() == phoenix_theme::AppTheme::Light { phoenix_theme::generated::THEMES[0][i] } else { tok(i) }
 }
 
 pub fn render<H: AppHost>(has_xbox: bool, cx: &mut Context<H>) -> Option<AnyElement> {
@@ -254,7 +258,7 @@ pub fn render<H: AppHost>(has_xbox: bool, cx: &mut Context<H>) -> Option<AnyElem
                         .text_size(z(20.))
                         .line_height(z(24.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(c(tok(idx::TEXT_STRONG)))
+                        .text_color(c(card_tok(idx::TEXT_STRONG)))
                         .child(title),
                 ),
         )
@@ -264,25 +268,25 @@ pub fn render<H: AppHost>(has_xbox: bool, cx: &mut Context<H>) -> Option<AnyElem
             .relative()
             .flex()
             .flex_col()
-            .child(div().h(z(1.)).w_full().bg(c(tok(if narrow { idx::BORDER_STRONG } else { idx::BORDER_SUBTLE }))))
+            .child(div().h(z(1.)).w_full().bg(c(card_tok(if narrow { idx::BORDER_STRONG } else { idx::BORDER_SUBTLE }))))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .map(|d| if narrow { d.gap(z(12.)).pt(z(12.)).px(z(16.)).pb(z(16.)) } else { d.gap(z(8.)).px(z(24.)).py(z(12.)) })
-                    .child(gpui::svg().path(phoenix_theme::icons::path("gift")).flex_none().size(z(16.)).text_color(c(tok(idx::ICON_STRONG))))
+                    .child(gpui::svg().path(phoenix_theme::icons::path("gift")).flex_none().size(z(16.)).text_color(c(card_tok(idx::ICON_STRONG))))
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .text_size(z(14.))
                             .line_height(z(18.))
-                            .text_color(c(tok(idx::TEXT_DEFAULT)))
+                            .text_color(c(card_tok(idx::TEXT_DEFAULT)))
                             .child(phoenix_i18n::t!("sp.cn.xbox_member"))
                             .child(
                                 div()
                                     .id("rewards-xbox-link")
-                                    .text_color(c(tok(idx::TEXT_LINK)))
+                                    .text_color(c(card_tok(idx::TEXT_LINK)))
                                     .cursor_pointer()
                                     .hover(|d| d.underline())
                                     .on_click(cx.listener(|app, _, _, cx| app.connect_account("xbox", cx)))
@@ -299,8 +303,8 @@ pub fn render<H: AppHost>(has_xbox: bool, cx: &mut Context<H>) -> Option<AnyElem
         .flex_col()
         .rounded(z(8.))
         .border_1()
-        .border_color(c(tok(idx::BORDER_SUBTLE)))
-        .bg(c(tok(idx::BACKGROUND_BASE_LOWEST)))
+        .border_color(c(card_tok(idx::BORDER_SUBTLE)))
+        .bg(c(card_tok(idx::BACKGROUND_BASE_LOWEST)))
         .child(background(if footer { ART_FOOTER } else { ART }))
         .child(top)
         .children(bottom);

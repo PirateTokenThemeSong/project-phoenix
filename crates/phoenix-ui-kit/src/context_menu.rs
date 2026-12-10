@@ -14,7 +14,7 @@ pub type Dismiss = Rc<dyn Fn(&mut Window, &mut App)>;
 type ActiveMenu = (Rc<Vec<Nav>>, Point<Pixels>, Dismiss);
 
 pub enum MenuItem {
-    Action { label: SharedString, icon: Option<SharedString>, subtext: Option<SharedString>, danger: bool, on_click: Handler },
+    Action { label: SharedString, icon: Option<SharedString>, subtext: Option<SharedString>, danger: bool, trailing: Option<SharedString>, on_click: Handler },
     Separator,
     Label(SharedString),
     Custom(AnyElement),
@@ -279,7 +279,7 @@ impl MenuItem {
         icon: Option<SharedString>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        Self::Action { label: label.into(), icon, subtext: None, danger: false, on_click: Rc::new(on_click) }
+        Self::Action { label: label.into(), icon, subtext: None, danger: false, trailing: None, on_click: Rc::new(on_click) }
     }
 
     pub fn disabled(label: impl Into<SharedString>, icon: Option<SharedString>) -> Self {
@@ -291,7 +291,7 @@ impl MenuItem {
         icon: Option<SharedString>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        Self::Action { label: label.into(), icon, subtext: None, danger: true, on_click: Rc::new(on_click) }
+        Self::Action { label: label.into(), icon, subtext: None, danger: true, trailing: None, on_click: Rc::new(on_click) }
     }
 
     pub fn check(
@@ -341,6 +341,13 @@ impl MenuItem {
     pub fn with_icon(mut self, name: &str) -> Self {
         if let Self::Action { icon, .. } | Self::Submenu { icon, .. } | Self::Check { icon, .. } = &mut self {
             *icon = Some(phoenix_theme::icons::path(name));
+        }
+        self
+    }
+
+    pub fn with_trailing(mut self, name: &str) -> Self {
+        if let Self::Action { trailing, .. } = &mut self {
+            *trailing = Some(phoenix_theme::icons::path(name));
         }
         self
     }
@@ -791,7 +798,7 @@ fn panel_at(id: &'static str, root_id: &'static str, depth: u8, items: Vec<MenuI
                 })
                 .into_any_element()
             }
-            MenuItem::Action { label, icon, subtext, danger, on_click } => {
+            MenuItem::Action { label, icon, subtext, danger, trailing, on_click } => {
                 let dismiss = dismiss.clone();
                 let icon_fg = if danger {
                     c(tok(idx::TEXT_FEEDBACK_CRITICAL))
@@ -832,6 +839,7 @@ fn panel_at(id: &'static str, root_id: &'static str, depth: u8, items: Vec<MenuI
                         }),
                     )
                     .when_some(shortcut, |d, k| d.child(div().flex_none().ml(z(8.)).max_h(z(18.)).text_color(c(tok(idx::INTERACTIVE_TEXT_DEFAULT))).child(k)))
+                    .when_some(trailing, |d, path| d.child(svg().path(path).ml(z(8.)).size(z(20.)).flex_none().text_color(icon_fg)))
                     .on_click(move |ev, w, cx| {
                         on_click(ev, w, cx);
                         dismiss(w, cx);
