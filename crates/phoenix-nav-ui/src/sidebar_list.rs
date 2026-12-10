@@ -200,12 +200,6 @@ pub fn render<H: SidebarListHost>(app: &H, cx: &mut Context<H>) -> AnyElement {
         app.ensure_home_quests(cx);
     }
     let entity = cx.entity();
-    let weak = entity.downgrade();
-    app.sidebar_lists().sidebar_list.set_scroll_handler(move |ev: &gpui::ListScrollEvent, _w, cx: &mut App| {
-        if ev.visible_range.start <= 1 {
-            let _ = weak.update(cx, |_, cx| cx.notify());
-        }
-    });
     let guild = app.selected_guild();
     a11y::named(div().id("channels-nav"), gpui::Role::Navigation, || match guild.and_then(|g| app.guild(g)) {
         Some(g) => phoenix_i18n::t!("a11y.guild_nav", name = g.name),
