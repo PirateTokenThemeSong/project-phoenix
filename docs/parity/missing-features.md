@@ -34,8 +34,16 @@ Legend: ✅ added and checked, ❌ still missing.
 | 7 | Reminders: Mark Complete and Edit Reminder | Remind Me submenu of a message that already has a reminder | ✅ | the submenu switches to Mark Complete plus an Edit Reminder group, and Bookmark is hidden while a reminder is set, as in the client |
 | 8 | Formatting bar in the inline message editor | edit box of a message | ✅ | same bar, tracked per text box so the composer and the edit box never show it at once |
 | 9 | Private thread "Anyone can invite" toggle | thread settings of a private thread | ✅ | switch in the thread overview, saved through the existing thread PATCH; unit test for the body |
-| 10 | Show My Screen Share | own stream tile menu in a call | ❌ | the camera variant exists; the stream one needs a live screen share to verify |
-| 11 | Share Profile | profile overflow menu | ❌ | behind an experiment in the client, opens a share sheet; rarely seen |
+| 10 | Quick reaction by typing `+:emoji:` | composer, reacts to the latest message | ✅ | same pattern as the client (`^\+:(.+?): *$`), custom emoji of your servers first, then standard shortcodes; falls back to sending the text when the emoji is unknown; unit tests |
+| 11 | Fix your last message with `s/old/new/` (and `/g`) | composer | ✅ | edits the last message you can edit, deletes it when nothing is left, escapes with `\/` as in the client; unit tests |
+| 12 | Spoiler channel gate | opening a channel flagged as a spoiler channel | ✅ | same screen as the age gate with the channel name, topic, Continue and Go Back; Re-hide Spoiler Channel in the channel menu; the demo flags #memes when `PHX_MOCK_SPOILER=1` |
+| 13 | Spoiler channel notifications | desktop notifications from a spoiler channel | ✅ | the body becomes "Sent a message / an image / a GIF / a video / a message with attachments in a spoiler channel" |
+| 14 | Unfocus This Person | call tile menu of the focused participant | ✅ | the entry flips to Unfocus and goes back to the grid |
+| 15 | Show My Screen Share | call "more" menu while you stream | ✅ | hides your own stream tile like the camera toggle; unit test on the menu layout |
+| 16 | Duplicate Channel label | channel menu | ✅ | the 2026 client renamed Clone Channel; mapped to its string |
+| 17 | View Main Profile / View Per-server Profile | full profile overflow menu of someone with a server profile | ❌ | Phoenix merges the server and main profile into one record, so showing the main one alone needs a second profile fetch |
+| 18 | Share Profile | profile overflow menu | ❌ | behind an experiment in the client, opens a share sheet; rarely seen |
+| 19 | Ring / Stop Ringing a call participant | DM call tiles | ❌ | call writes are blocked for test builds, so it cannot be verified safely |
 
 ## Already present (checked, nothing to do)
 
