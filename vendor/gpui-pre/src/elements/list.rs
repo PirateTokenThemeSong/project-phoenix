@@ -277,6 +277,23 @@ impl ListItem {
         }
     }
 
+    fn same_measurement(&self, other: &Self) -> bool {
+        let same_focus = |a: &Option<FocusHandle>, b: &Option<FocusHandle>| {
+            a.as_ref().map(|handle| handle.id) == b.as_ref().map(|handle| handle.id)
+        };
+        match (self, other) {
+            (
+                ListItem::Measured { size: a, focus_handle: fa },
+                ListItem::Measured { size: b, focus_handle: fb },
+            ) => a == b && same_focus(fa, fb),
+            (
+                ListItem::Unmeasured { size_hint: a, focus_handle: fa },
+                ListItem::Unmeasured { size_hint: b, focus_handle: fb },
+            ) => a == b && same_focus(fa, fb),
+            _ => false,
+        }
+    }
+
     fn contains_focused(&self, window: &Window, cx: &App) -> bool {
         match self {
             ListItem::Unmeasured { focus_handle, .. } | ListItem::Measured { focus_handle, .. } => {
@@ -1316,12 +1333,23 @@ impl StateInner {
         }
 
         let measured_range = cursor.start().0..(cursor.start().0 + measured_items.len());
-        let mut cursor = old_items.cursor::<Count>(());
-        let mut new_items = cursor.slice(&Count(measured_range.start), Bias::Right);
-        new_items.extend(measured_items, ());
-        cursor.seek(&Count(measured_range.end), Bias::Right);
-        new_items.append(cursor.suffix(), ());
-        self.items = new_items;
+        // PHOENIX PATCH (unchanged list items): most frames measure the visible items at the
+        // sizes they already had, so only rebuild the item tree when one of them changed.
+        let mut old = old_items.cursor::<Count>(());
+        old.seek(&Count(measured_range.start), Bias::Right);
+        let unchanged = measured_items.iter().all(|item| {
+            let same = old.item().is_some_and(|old_item| old_item.same_measurement(item));
+            old.next();
+            same
+        });
+        if !unchanged {
+            let mut cursor = old_items.cursor::<Count>(());
+            let mut new_items = cursor.slice(&Count(measured_range.start), Bias::Right);
+            new_items.extend(measured_items, ());
+            cursor.seek(&Count(measured_range.end), Bias::Right);
+            new_items.append(cursor.suffix(), ());
+            self.items = new_items;
+        }
 
         // If follow_tail mode is on but the user scrolled away
         // (is_following is false), check whether the current scroll
