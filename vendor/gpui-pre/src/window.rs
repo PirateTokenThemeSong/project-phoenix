@@ -5806,12 +5806,19 @@ impl Window {
             frame_index,
         };
 
-        let mut build = || {
+        let pixels = std::cell::OnceCell::new();
+        let (pixels_ref, image) = (&pixels, &data);
+        let mut build = move || {
+            let frames = pixels_ref.get_or_init(|| image.upload_pixels());
             Ok(Some((
-                data.size(frame_index),
+                image.size(frame_index),
                 Cow::Borrowed(
-                    data.as_bytes(frame_index)
-                        .expect("It's the caller's job to pass a valid frame index"),
+                    frames
+                        .get(frame_index)
+                        .expect("It's the caller's job to pass a valid frame index")
+                        .buffer()
+                        .as_raw()
+                        .as_slice(),
                 ),
             )))
         };
@@ -5820,6 +5827,10 @@ impl Window {
             None => self.sprite_atlas.get_or_insert_with(params.into(), &mut build)?,
         }
         .expect("Callback above only returns Some");
+        if pixels.get().is_some() {
+            data.note_uploaded(frame_index);
+        }
+        drop(pixels);
 
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 
