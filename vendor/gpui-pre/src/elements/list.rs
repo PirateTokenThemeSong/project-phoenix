@@ -574,7 +574,9 @@ impl ListState {
         let max_top = (state.items.summary().height - viewport).max(px(0.));
         let start_pixel_offset = (cursor.start().height + current_offset.offset_in_item).min(max_top);
         let new_pixel_offset = (start_pixel_offset + distance).max(px(0.));
-        if new_pixel_offset > start_pixel_offset {
+        // PHOENIX PATCH (page scroll): the clamped start can sit above the cursor, so only
+        // seek forward from the cursor when the target is past it.
+        if new_pixel_offset > cursor.start().height {
             cursor.seek_forward(&Height(new_pixel_offset), Bias::Right);
         } else {
             cursor.seek(&Height(new_pixel_offset), Bias::Right);
@@ -2005,6 +2007,35 @@ mod test {
         state.scroll_by(px(-30.));
         let offset = state.logical_scroll_top();
         assert_eq!(offset.item_ix, 3);
+        assert_eq!(offset.offset_in_item, px(10.));
+    }
+
+    #[gpui::test]
+    fn test_scroll_by_down_from_past_the_end_of_a_bottom_aligned_list(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+
+        let state = ListState::new(10, crate::ListAlignment::Bottom, px(10.)).measure_all();
+
+        struct TestView(ListState);
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                list(self.0.clone(), |_, _, _| {
+                    div().h(px(20.)).w_full().into_any()
+                })
+                .w_full()
+                .h_full()
+            }
+        }
+
+        cx.draw(point(px(0.), px(0.)), size(px(100.), px(100.)), |_, cx| {
+            cx.new(|_| TestView(state.clone())).into_any_element()
+        });
+
+        // PHOENIX PATCH (page scroll): the past-the-end anchor is 200px down but the clamped
+        // top is 100px, so a 30px scroll down targets 130px, behind the cursor.
+        state.scroll_by(px(30.));
+        let offset = state.logical_scroll_top();
+        assert_eq!(offset.item_ix, 6);
         assert_eq!(offset.offset_in_item, px(10.));
     }
 
