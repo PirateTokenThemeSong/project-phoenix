@@ -24,6 +24,7 @@ struct Keep {
 
 const ESTIMATE: f32 = 56.;
 const MEASURE_BUDGET: Duration = Duration::from_millis(4);
+const REMEMBER_REACH: Pixels = px(1600.);
 const HEIGHTS_CAP: usize = 20_000;
 
 type HeightKey = (u64, u32, u32);
@@ -147,11 +148,14 @@ pub fn measure_ahead<H: RowsHost>(entity: Entity<H>, render: RenderRow<H>) -> An
                 let msgs = app.history(channel).map_or(&[][..], |e| &e.msgs[..]);
                 keys.extend((0..count).map(|ix| if ix == 0 { Some(!channel.0) } else { msgs.get(ix - 1).map(|m| m.id.0) }));
             }
+            let reach = view.size.height + REMEMBER_REACH;
+            let mut seen = -top.offset_in_item;
             list.visit_item_heights(top.item_ix..count, |ix, h| {
                 if let Some(h) = h {
                     remember(keys[ix], width, generation, f32::from(h));
+                    seen += h;
                 }
-                true
+                seen < reach
             });
             let pending = PENDING.take();
             let (seen_channel, seen_width, seen_count) = HINTED.get();
