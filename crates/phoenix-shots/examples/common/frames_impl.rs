@@ -517,6 +517,8 @@ pub fn run() -> anyhow::Result<()> {
         })
     });
     p.frame();
+    p.measure_cached("scroll_channels_cached", 150, |p, i| p.input(wheel(180., 400., if i < 75 { -120. } else { 120. })));
+    p.measure_cached("scroll_rail_cached", 150, |p, i| p.input(wheel(36., 400., if i < 75 { -120. } else { 120. })));
     p.measure("scroll_members", 150, |p, _| p.input(wheel(1180., 400., -120.)));
     p.measure_cached("scroll_members_cached", 150, |p, i| p.input(wheel(1180., 400., if i < 75 { 120. } else { -120. })));
     p.live("scroll_members_notches", 160, |p, i| {
