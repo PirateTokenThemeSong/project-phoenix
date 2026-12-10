@@ -326,6 +326,10 @@ struct ViewElementState {
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
+    /// The draw in which the view was last prepainted on its own. A cached view nested in
+    /// a view that was replayed keeps the ranges of an older frame, so it can only be
+    /// replayed again when it was prepainted in the previous draw.
+    drawn: u64,
     /// The entities the view accessed while it was last drawn, in any phase,
     /// restored when its prepaint is reused so the window stays subscribed.
     accessed_entities: FxHashSet<EntityId>,
@@ -570,7 +574,9 @@ fn prepaint_view(
                     && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
+                    && element_state.drawn + 1 == window.draw_count
                 {
+                    element_state.drawn = window.draw_count;
                     let prepaint_start = window.prepaint_index();
                     window.reuse_prepaint(element_state.prepaint_range.clone());
                     cx.entities
@@ -609,6 +615,7 @@ fn prepaint_view(
                         accessed_entities,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
+                        drawn: window.draw_count,
                         cache_key: ViewElementCacheKey {
                             bounds,
                             placement,
