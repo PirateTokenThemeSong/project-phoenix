@@ -2202,6 +2202,73 @@ pub(crate) struct AriaProperties {
     pub(crate) column_count: Option<usize>,
 }
 
+// PHOENIX PATCH (pooled base style): every element boxes its base style, and the whole
+// tree is rebuilt each frame. The boxes of dropped elements are reset and kept for the
+// next elements built on the same thread instead of going back to the allocator.
+const BASE_STYLE_POOL_CAP: usize = 4096;
+
+thread_local! {
+    static BASE_STYLE_POOL: RefCell<Vec<Box<StyleRefinement>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The boxed base style of an element, taken from and given back to a per-thread pool.
+pub struct BaseStyle(mem::ManuallyDrop<Box<StyleRefinement>>);
+
+impl Default for BaseStyle {
+    fn default() -> Self {
+        let pooled = BASE_STYLE_POOL
+            .try_with(|pool| pool.borrow_mut().pop())
+            .ok()
+            .flatten();
+        Self(mem::ManuallyDrop::new(
+            pooled.unwrap_or_else(|| Box::new(StyleRefinement::default())),
+        ))
+    }
+}
+
+impl From<StyleRefinement> for BaseStyle {
+    fn from(style: StyleRefinement) -> Self {
+        let mut base = Self::default();
+        *base = style;
+        base
+    }
+}
+
+impl Clone for BaseStyle {
+    fn clone(&self) -> Self {
+        Self::from((**self).clone())
+    }
+}
+
+impl std::ops::Deref for BaseStyle {
+    type Target = StyleRefinement;
+
+    fn deref(&self) -> &StyleRefinement {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for BaseStyle {
+    fn deref_mut(&mut self) -> &mut StyleRefinement {
+        &mut self.0
+    }
+}
+
+impl Drop for BaseStyle {
+    fn drop(&mut self) {
+        // SAFETY: the box is taken once, here, and `self` is not used afterwards.
+        let mut style = unsafe { mem::ManuallyDrop::take(&mut self.0) };
+        *style = StyleRefinement::default();
+        let _ = BASE_STYLE_POOL.try_with(|pool| {
+            if let Ok(mut pool) = pool.try_borrow_mut()
+                && pool.len() < BASE_STYLE_POOL_CAP
+            {
+                pool.push(style);
+            }
+        });
+    }
+}
+
 /// The interactivity struct. Powers all of the general-purpose
 /// interactivity in the `Div` element.
 #[derive(Default)]
@@ -2225,7 +2292,7 @@ pub struct Interactivity {
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
-    pub base_style: Box<StyleRefinement>,
+    pub base_style: BaseStyle,
     pub(crate) focus_style: Option<Box<StyleRefinement>>,
     pub(crate) in_focus_style: Option<Box<StyleRefinement>>,
     pub(crate) focus_visible_style: Option<Box<StyleRefinement>>,
@@ -2296,10 +2363,10 @@ impl Interactivity {
             cx,
             |inspector_state: &mut Option<DivInspectorState>, _window| {
                 if let Some(inspector_state) = inspector_state {
-                    self.base_style = inspector_state.base_style.clone();
+                    *self.base_style = (*inspector_state.base_style).clone();
                 } else {
                     *inspector_state = Some(DivInspectorState {
-                        base_style: self.base_style.clone(),
+                        base_style: Box::new((*self.base_style).clone()),
                         bounds: Default::default(),
                         content_size: Default::default(),
                     })
@@ -2955,7 +3022,7 @@ impl Interactivity {
             }
         }
 
-        let drag_cursor_style = self.base_style.as_ref().mouse_cursor;
+        let drag_cursor_style = self.base_style.mouse_cursor;
 
         let mut drag_listener = mem::take(&mut self.drag_listener);
         let drop_listeners = mem::take(&mut self.drop_listeners);
