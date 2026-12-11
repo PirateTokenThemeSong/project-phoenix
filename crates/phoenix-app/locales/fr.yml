@@ -3232,6 +3232,8 @@ gdm.invites_sub: "Voici la liste de tous les liens d'invitation actifs. Tu peux 
 folder.name: "Nom du dossier"
 folder.name_placeholder: "Dossier du serveur"
 folder.color: "Couleur du dossier"
+color.custom: "Couleurs personnalisées"
+color.default: "Par défaut"
 attach.text_file: "Uploader ton message en tant que fichier"
 cs.off: "Désactivé"
 cs.n_seconds: "{n} secondes"

@@ -3232,6 +3232,8 @@ gdm.invites_sub: "Here is a list of all active invite links. You can revoke any 
 folder.name: "Folder Name"
 folder.name_placeholder: "Server Folder"
 folder.color: "Folder Color"
+color.custom: "Custom Color"
+color.default: "Default"
 attach.text_file: "Upload your message as a file"
 cs.off: "Off"
 cs.n_seconds: "{n} seconds"

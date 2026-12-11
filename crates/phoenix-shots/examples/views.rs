@@ -337,6 +337,10 @@ fn main() -> anyhow::Result<()> {
                                     modals::follow::open(ch, window);
                                 }
                             }
+                            "folder" => {
+                                let id = app.nav.folders.iter().find_map(|f| f.id).unwrap_or(1);
+                                app.open_folder_settings(id, cx);
+                            }
                             "ignore" => {
                                 if let Some(u) = user {
                                     phoenix_app::actions::open_modal(Modal::Ignore(u), Some(&mut *window));
