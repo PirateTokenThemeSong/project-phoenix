@@ -15,6 +15,7 @@ pub enum Kind {
     Header,
     Composer,
     Panels,
+    Title,
 }
 
 pub struct Region {
@@ -33,6 +34,7 @@ pub struct Regions {
     header: Entity<Region>,
     composer: Entity<Region>,
     panels: Entity<Region>,
+    title: Entity<Region>,
 }
 
 thread_local! {
@@ -60,6 +62,7 @@ impl Regions {
             header: region(&app, Kind::Header, cx),
             composer: region(&app, Kind::Composer, cx),
             panels: region(&app, Kind::Panels, cx),
+            title: region(&app, Kind::Title, cx),
         }
     }
 
@@ -94,6 +97,10 @@ impl Regions {
         let id = self.composer.entity_id();
         USED.with_borrow_mut(|u| u.push(id));
         self.composer.clone().cached_fit(fit_style(StyleRefinement::default())).into_any_element()
+    }
+
+    pub fn title(&self) -> AnyElement {
+        place(&self.title, StyleRefinement::default().w_full().h(crate::theme::z(crate::theme::m::TITLE_BAR_H)).flex_none())
     }
 
     pub fn panels(&self) -> AnyElement {
@@ -174,6 +181,7 @@ impl Render for Region {
             Kind::Composer => fit_style(div()).child(crate::ui::chat::composer::render(app, window, cx)).into_any_element(),
             Kind::Picker => div().size_full().children(crate::ui::pickers::cached_picker(app, window, cx)).into_any_element(),
             Kind::Panels => crate::ui::sidebar::panels_body(app, cx).into_any_element(),
+            Kind::Title => crate::ui::title_bar::render(app, window, cx).into_any_element(),
         });
         let el = match kind {
             Kind::Composer => match crate::media::lru::chat() {
