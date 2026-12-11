@@ -998,3 +998,20 @@ Rev: `21ce35663` (`gpui-perf-scroll` branch of origin), on top of `9e8c5e3c6` an
 - **Region slots (`crates/phoenix-media/src/lru.rs`).** The per-region image cache slots go from 8 to 16: with eight region kinds the composer index clamped onto the header's slot.
 
 Rev: `e3a3b9087` (`gpui-perf-scroll-2` branch of origin), on top of `21ce35663`.
+
+## 32. Colour bitmap glyphs (`vendor/gpui-pre-windows/src/direct_write.rs`, `PHOENIX PATCH (colour bitmap glyphs)`)
+
+**Problem.** Windows glyph rasterisation only asked DirectWrite for `DWRITE_GLYPH_IMAGE_FORMATS_COLR`. Segoe UI Emoji is a COLR font, so it worked, but emoji fonts whose colour artwork is embedded as bitmap strikes (CBDT/CBLC, as in Apple Color Emoji and Noto Color Emoji builds, or `sbix`) have no COLR layers. `TranslateColorGlyphRun` then returned `DWRITE_E_NOCOLOR`, the colour path failed, and the monochrome fallback drew the glyph's outline: in a bitmap-only font that outline is an empty stub, so the emoji rendered as blank space. Text drawn from Discord's own images (Twemoji in message bodies, avatars, stickers) was unaffected, which made it look like a per-font bug.
+
+**Patch.**
+
+- `color_layers` requests `COLR | PNG` and handles `DWRITE_GLYPH_IMAGE_FORMATS_PNG` runs: `IDWriteFontFace4::GetGlyphImageData` returns the strike's PNG for the requested ppem, which is decoded with the `image` crate already in the dependency tree (`png` feature). `horizontalLeftOrigin` is the offset from the bitmap's top-left corner to the baseline origin (y up), so the bitmap is placed at `baseline - origin`; DirectWrite may return the closest strike rather than the exact ppem, in which case the bitmap and that offset are scaled by `ppem / pixelsPerEm`.
+- `ColorLayer` becomes an enum (`Outline` with the existing glyph run analysis, `Bitmap` with straight RGBA) and `ColorGlyphBitmap::composite_bitmap` blends the decoded pixels over the layers painted so far. Bitmaps are already coloured, so they skip the per-layer gamma and contrast correction used for COLR.
+- `raster_bounds` unions the bitmap rectangles with the COLR layer bounds instead of only measuring `IDWriteGlyphRunAnalysis` objects.
+- The `windows` dependency enables `Win32_Graphics_Direct2D_Common` for `DWRITE_GLYPH_IMAGE_DATA`.
+
+Only PNG is handled. SVG (`DWRITE_GLYPH_IMAGE_FORMATS_SVG`), JPEG and raw BGRA strikes are still skipped, and those fonts keep drawing the monochrome fallback.
+
+Checked with the DirectWrite text system directly (headless platforms use `NoopTextSystem` on Windows): at 14-96 px the party popper's bounds match the strike and the COLR reference position (`(3, -15, 16x16)` at 16 px), and the rasterised pixels match the embedded PNG. Before the patch the same call returns empty bounds.
+
+Rev: `PENDING` (bump after merging; see "How the patch is wired").

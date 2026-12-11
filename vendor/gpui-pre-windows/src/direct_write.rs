@@ -738,14 +738,21 @@ impl DirectWriteState {
         params: &RenderGlyphParams,
     ) -> Result<Vec<ColorLayer>> {
         let (rendering_mode, grid_fit_mode) = self.rendering_mode(params)?;
+        let font_face = &self.fonts[params.font_id.0].font_face;
+        // PHOENIX PATCH (colour bitmap glyphs): colour bitmap strikes (CBDT/CBLC,
+        // and `sbix`) are embedded as PNG. Ask for those as well as COLR layers;
+        // upstream only requested COLR, so emoji from such fonts drew nothing.
+        // Anything else (SVG, JPEG, raw BGRA) is still ignored.
+        let requested_formats = DWRITE_GLYPH_IMAGE_FORMATS_COLR | DWRITE_GLYPH_IMAGE_FORMATS_PNG;
+        let pixels_per_em = params.font_size.as_f32() * params.scale_factor;
+
         self.with_glyph_run(params, |glyph_run, origin| {
-            // todo: support formats other than COLR
             let color_runs = match unsafe {
                 components.factory.TranslateColorGlyphRun(
                     origin,
                     glyph_run,
                     None,
-                    DWRITE_GLYPH_IMAGE_FORMATS_COLR,
+                    requested_formats,
                     DWRITE_MEASURING_MODE_NATURAL,
                     None,
                     0,
@@ -760,31 +767,49 @@ impl DirectWriteState {
                 let color_run = unsafe { &*color_runs.GetCurrentRun()? };
                 let image_format =
                     color_run.glyphImageFormat & !DWRITE_GLYPH_IMAGE_FORMATS_TRUETYPE;
-                if image_format != DWRITE_GLYPH_IMAGE_FORMATS_COLR {
-                    continue;
+                match image_format {
+                    DWRITE_GLYPH_IMAGE_FORMATS_COLR => {
+                        let analysis = unsafe {
+                            components.factory.CreateGlyphRunAnalysis(
+                                &color_run.Base.glyphRun,
+                                None,
+                                rendering_mode,
+                                DWRITE_MEASURING_MODE_NATURAL,
+                                grid_fit_mode,
+                                DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+                                color_run.Base.baselineOriginX,
+                                color_run.Base.baselineOriginY,
+                            )?
+                        };
+                        let color = color_run.Base.runColor;
+                        layers.push(ColorLayer::Outline {
+                            color: Rgba {
+                                r: color.r,
+                                g: color.g,
+                                b: color.b,
+                                a: color.a,
+                            },
+                            analysis,
+                        });
+                    }
+                    DWRITE_GLYPH_IMAGE_FORMATS_PNG => {
+                        let glyph_id = unsafe { *color_run.Base.glyphRun.glyphIndices };
+                        match bitmap_color_layer(
+                            font_face,
+                            glyph_id,
+                            pixels_per_em,
+                            color_run.Base.baselineOriginX,
+                            color_run.Base.baselineOriginY,
+                        ) {
+                            Ok(Some(layer)) => layers.push(layer),
+                            Ok(None) => {}
+                            Err(error) => {
+                                log::warn!("could not decode bitmap glyph {glyph_id}: {error:#}");
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                let analysis = unsafe {
-                    components.factory.CreateGlyphRunAnalysis(
-                        &color_run.Base.glyphRun,
-                        None,
-                        rendering_mode,
-                        DWRITE_MEASURING_MODE_NATURAL,
-                        grid_fit_mode,
-                        DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-                        color_run.Base.baselineOriginX,
-                        color_run.Base.baselineOriginY,
-                    )?
-                };
-                let color = color_run.Base.runColor;
-                layers.push(ColorLayer {
-                    color: Rgba {
-                        r: color.r,
-                        g: color.g,
-                        b: color.b,
-                        a: color.a,
-                    },
-                    analysis,
-                });
             }
             Ok(layers)
         })
@@ -803,14 +828,6 @@ impl DirectWriteState {
         } else {
             Vec::new()
         };
-        let analyses: SmallVec<[IDWriteGlyphRunAnalysis; 1]> = if color_layers.is_empty() {
-            smallvec::smallvec![self.glyph_analysis(components, params)?]
-        } else {
-            color_layers
-                .into_iter()
-                .map(|layer| layer.analysis)
-                .collect()
-        };
         let texture_type = if params.subpixel_rendering {
             DWRITE_TEXTURE_CLEARTYPE_3x1
         } else {
@@ -818,14 +835,37 @@ impl DirectWriteState {
         };
 
         let mut union: Option<Bounds<DevicePixels>> = None;
-        for analysis in analyses {
+        if color_layers.is_empty() {
+            let analysis = self.glyph_analysis(components, params)?;
             let rect = unsafe { analysis.GetAlphaTextureBounds(texture_type)? };
-            let bounds = Bounds::from_corners(
+            let bounds: Bounds<DevicePixels> = Bounds::from_corners(
                 point(rect.left.into(), rect.top.into()),
                 point(rect.right.into(), rect.bottom.into()),
             );
             if !bounds.is_empty() {
-                union = Some(union.map_or(bounds, |union| union.union(&bounds)));
+                union = Some(bounds);
+            }
+        } else {
+            for layer in color_layers {
+                let bounds: Bounds<DevicePixels> = match layer {
+                    ColorLayer::Outline { analysis, .. } => {
+                        let rect = unsafe { analysis.GetAlphaTextureBounds(texture_type)? };
+                        Bounds::from_corners(
+                            point(rect.left.into(), rect.top.into()),
+                            point(rect.right.into(), rect.bottom.into()),
+                        )
+                    }
+                    ColorLayer::Bitmap { bounds, .. } => Bounds::from_corners(
+                        point(DevicePixels(bounds.origin.x), DevicePixels(bounds.origin.y)),
+                        point(
+                            DevicePixels(bounds.origin.x + bounds.size.width),
+                            DevicePixels(bounds.origin.y + bounds.size.height),
+                        ),
+                    ),
+                };
+                if !bounds.is_empty() {
+                    union = Some(union.map_or(bounds, |union| union.union(&bounds)));
+                }
             }
         }
         Ok(union.unwrap_or_default())
@@ -948,9 +988,27 @@ impl DirectWriteState {
         let font_info = DirectXRenderer::get_font_info();
         let mut coverage = Vec::new();
         for layer in layers {
+            let (color, analysis) = match layer {
+                ColorLayer::Outline { color, analysis } => (color, analysis),
+                ColorLayer::Bitmap {
+                    bounds: bitmap_bounds,
+                    rgba,
+                } => {
+                    bitmap.composite_bitmap(
+                        bounds(
+                            point(
+                                bitmap_bounds.origin.x - glyph_bounds.origin.x.0,
+                                bitmap_bounds.origin.y - glyph_bounds.origin.y.0,
+                            ),
+                            bitmap_bounds.size,
+                        ),
+                        &rgba,
+                    );
+                    continue;
+                }
+            };
             let layer_bounds = unsafe {
-                layer
-                    .analysis
+                analysis
                     .GetAlphaTextureBounds(DWRITE_TEXTURE_ALIASED_1x1)?
             };
             let layer_size = size(
@@ -963,14 +1021,14 @@ impl DirectWriteState {
             coverage.clear();
             coverage.resize((layer_size.width * layer_size.height) as usize, 0);
             unsafe {
-                layer.analysis.CreateAlphaTexture(
+                analysis.CreateAlphaTexture(
                     DWRITE_TEXTURE_ALIASED_1x1,
                     &layer_bounds,
                     &mut coverage,
                 )?
             };
             bitmap.composite(
-                layer.color,
+                color,
                 bounds(
                     point(
                         layer_bounds.left - glyph_bounds.origin.x.0,
@@ -1045,9 +1103,19 @@ impl DirectWriteState {
     }
 }
 
-struct ColorLayer {
-    color: Rgba,
-    analysis: IDWriteGlyphRunAnalysis,
+enum ColorLayer {
+    /// One layer of a COLR glyph: a solid colour painted through a coverage mask.
+    Outline {
+        color: Rgba,
+        analysis: IDWriteGlyphRunAnalysis,
+    },
+    /// A bitmap glyph (PNG-encoded CBDT/CBLC strike), already decoded and
+    /// scaled to the requested pixels per em.
+    Bitmap {
+        bounds: Bounds<i32>,
+        /// Straight (non-premultiplied) RGBA, one row per `bounds.size`.
+        rgba: Vec<u8>,
+    },
 }
 
 struct ColorGlyphBitmap {
@@ -1137,6 +1205,44 @@ impl ColorGlyphBitmap {
         }
     }
 
+    // PHOENIX PATCH (colour bitmap glyphs): a bitmap strike is already coloured,
+    // so blend it straight over the layers painted so far instead of going
+    // through a coverage mask and the gamma/contrast correction.
+    fn composite_bitmap(&mut self, bounds: Bounds<i32>, rgba: &[u8]) {
+        let width = self.width as i32;
+        let height = self.height as i32;
+        let left = bounds.origin.x.clamp(0, width);
+        let right = (bounds.origin.x + bounds.size.width).clamp(left, width);
+        let top = bounds.origin.y.clamp(0, height);
+        let bottom = (bounds.origin.y + bounds.size.height).clamp(top, height);
+        let row_stride = bounds.size.width.max(0) as usize;
+
+        for y in top..bottom {
+            let row = (y - bounds.origin.y) as usize * row_stride;
+            let pixel_row = y as usize * self.width;
+            for x in left..right {
+                // Bits from a bitmap strike are already coloured, so there is
+                // no coverage mask or gamma correction to apply: blend the
+                // source over the layers painted so far.
+                let index = (row + (x - bounds.origin.x) as usize) * 4;
+                let Some(pixel) = rgba.get(index..index + 4) else {
+                    return;
+                };
+                let alpha = pixel[3] as f32 / 255.0;
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let remaining = 1.0 - alpha;
+                let target = pixel_row + x as usize;
+                self.red[target] = pixel[0] as f32 / 255.0 * alpha + self.red[target] * remaining;
+                self.green[target] =
+                    pixel[1] as f32 / 255.0 * alpha + self.green[target] * remaining;
+                self.blue[target] = pixel[2] as f32 / 255.0 * alpha + self.blue[target] * remaining;
+                self.alpha[target] = alpha + self.alpha[target] * remaining;
+            }
+        }
+    }
+
     fn into_straight_bgra(self) -> Vec<u8> {
         let len = self.alpha.len();
         let mut bytes = vec![0u8; len * 4];
@@ -1160,6 +1266,73 @@ impl ColorGlyphBitmap {
         }
         bytes
     }
+}
+
+/// PHOENIX PATCH (colour bitmap glyphs): decodes the PNG bitmap strike for
+/// `glyph_id` (CBDT/CBLC or `sbix`) and places it relative to the baseline,
+/// scaling it if DirectWrite returned a strike of a different size than the one
+/// that was requested.
+fn bitmap_color_layer(
+    font_face: &IDWriteFontFace3,
+    glyph_id: u16,
+    pixels_per_em: f32,
+    baseline_origin_x: f32,
+    baseline_origin_y: f32,
+) -> Result<Option<ColorLayer>> {
+    let font_face: IDWriteFontFace4 = font_face.cast()?;
+    let requested_ppem = pixels_per_em.round().max(1.0) as u32;
+    let mut data = DWRITE_GLYPH_IMAGE_DATA::default();
+    let mut context = std::ptr::null_mut();
+    unsafe {
+        font_face.GetGlyphImageData(
+            glyph_id,
+            requested_ppem,
+            DWRITE_GLYPH_IMAGE_FORMATS_PNG,
+            &mut data,
+            &mut context,
+        )?;
+    }
+
+    let layer = (|| {
+        if data.imageData.is_null() || data.imageDataSize == 0 {
+            return Ok(None);
+        }
+        let png = unsafe {
+            std::slice::from_raw_parts(data.imageData as *const u8, data.imageDataSize as usize)
+        };
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)?.into_rgba8();
+
+        // DirectWrite picks the closest strike, which can differ from the
+        // requested pixels per em, and fractional em sizes always need this.
+        let scale = if data.pixelsPerEm == 0 {
+            1.0
+        } else {
+            pixels_per_em / data.pixelsPerEm as f32
+        };
+        let width = (data.pixelSize.width as f32 * scale).round().max(1.0) as u32;
+        let height = (data.pixelSize.height as f32 * scale).round().max(1.0) as u32;
+        let rgba = if (width, height) == image.dimensions() {
+            image.into_raw()
+        } else {
+            image::imageops::resize(&image, width, height, image::imageops::FilterType::Triangle)
+                .into_raw()
+        };
+
+        // `horizontalLeftOrigin` is the offset from the top-left corner of the
+        // bitmap to the baseline origin, with y pointing up.
+        let left = (baseline_origin_x - data.horizontalLeftOrigin.x as f32 * scale).round() as i32;
+        let top = (baseline_origin_y - data.horizontalLeftOrigin.y as f32 * scale).round() as i32;
+
+        Ok(Some(ColorLayer::Bitmap {
+            bounds: bounds(point(left, top), size(width as i32, height as i32)),
+            rgba,
+        }))
+    })();
+
+    unsafe {
+        font_face.ReleaseGlyphImageData(context);
+    }
+    layer
 }
 
 fn to_unorm8(value: f32) -> u8 {
