@@ -487,7 +487,7 @@ fn theme_row<H: PagesHost>(app: &H, cx: &mut Context<H>) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .pt(z(20.))
+        .pt(z(phoenix_theme::space::md()))
         .child({
             let title = tr("sp.ap.defaults");
             let hid = phoenix_ui_kit::tag::id_for(|| format!("heading-{}", phoenix_ui_kit::tag::slug(&title)));
