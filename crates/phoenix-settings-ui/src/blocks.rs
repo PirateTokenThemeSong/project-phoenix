@@ -595,7 +595,7 @@ pub fn render_block<H: SettingsHost>(app: &H, b: &'static B<H>, out: &mut Vec<An
             }
         }
         B::KeyGroup(l, d, rows) => out.push(key_group(l, d, rows).into_any_element()),
-        B::Divider => out.push(div().mt(z(50.)).mb(z(40.)).h(z(1.)).bg(c(tok(idx::BORDER_SUBTLE))).into_any_element()),
+        B::Divider => out.push(div().mt(z(crate::view::divider_gap())).mb(z(crate::view::divider_gap() - phoenix_theme::space::xs())).h(z(1.)).bg(c(tok(idx::BORDER_SUBTLE))).into_any_element()),
         B::Custom(_, f) => out.push(f(app, cx)),
     }
 }
